@@ -1,35 +1,17 @@
 {
-  "name": "autodeploy-ai",
-  "version": "1.0.0",
-  "description": "AI-Powered Autonomous DevOps System for NodeOps",
-  "scripts": {
-    "setup": "bash scripts/setup.sh",
-    "start": "docker-compose up",
-    "start:prod": "docker-compose -f docker-compose.prod.yml up -d",
-    "stop": "docker-compose down",
-    "clean": "bash scripts/cleanup.sh",
-    "test": "bash scripts/test-deployment.sh",
-    "logs": "docker-compose logs -f",
-    "backend": "cd backend && npm run dev",
-    "frontend": "cd frontend && npm run dev"
-  },
-  "keywords": [
-    "devops",
-    "docker",
-    "ai",
-    "automation",
-    "nodeops",
-    "deployment"
-  ],
-  "author": "AutoDeploy.AI Team",
+  "name": "autodeploy",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Builds a repository, tests it, checks it against your policy and signs a record of the release",
   "license": "MIT",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/yourusername/autodeploy-ai.git"
+  "repository": { "type": "git", "url": "https://github.com/Arrrzushi/autodeploy.ai.git" },
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "setup": "npm ci --prefix backend && npm ci --prefix frontend",
+    "api": "npm start --prefix backend",
+    "web": "npm run dev --prefix frontend",
+    "build": "npm run build --prefix frontend",
+    "check": "npm run typecheck --prefix backend && npm run lint --prefix frontend",
+    "test": "npm test --prefix backend && npm test --prefix frontend"
   }
 }
-
-
-
-
-

@@ -1,35 +1,41 @@
 generator client {
-  provider = "prisma-client-js"
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
 }
 
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
 }
 
-model Project {
-  id           String       @id @default(cuid()) @db.Text
-  repoUrl      String       @db.Text
-  analysis     Json         @db.JsonB
-  dockerfile   String       @db.Text
-  createdAt    DateTime     @default(now()) @db.Timestamp(3)
+/// One deploy. The columns are for listing and lookups, data holds the full run.
+model Run {
+  id        String   @id
+  repoName  String
+  status    String
+  createdAt DateTime
+  data      Json     @db.JsonB
+  record    Record?
 
-  deployments  Deployment[]
-
-  @@map("projects")
+  @@index([createdAt])
+  @@index([status])
+  @@map("runs")
 }
 
-model Deployment {
-  id           String    @id @default(cuid()) @db.Text
-  projectId    String    @db.Text
-  containerUrl String    @db.Text
-  nodeLocation String    @db.Text
-  containerId  String    @db.Text
-  status       String    @db.Text
-  createdAt    DateTime  @default(now()) @db.Timestamp(3)
+/// A signed release record. The envelope is stored exactly as it was signed.
+model Record {
+  runId     String   @id
+  envelope  Json     @db.JsonB
+  createdAt DateTime @default(now())
+  run       Run      @relation(fields: [runId], references: [id], onDelete: Restrict)
 
-  project      Project   @relation(fields: [projectId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  @@map("records")
+}
 
-  @@index([projectId])
-  @@map("deployments")
+/// Every version of the policy is kept. The newest one applies.
+model PolicyVersion {
+  id        Int      @id @default(autoincrement())
+  data      Json     @db.JsonB
+  createdAt DateTime @default(now())
+
+  @@map("policy_versions")
 }

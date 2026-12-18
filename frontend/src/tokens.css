@@ -1,0 +1,40 @@
+@font-face {
+  font-family: 'Special Gothic Expanded One';
+  src: url('./fonts/special-gothic-expanded-one.woff2') format('woff2');
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Special Gothic';
+  src: url('./fonts/special-gothic.woff2') format('woff2');
+  font-weight: 400 700;
+  font-stretch: 75% 100%;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Sometype Mono';
+  src: url('./fonts/sometype-mono.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+:root {
+  --overcast: #dfe7e4;
+  --enamel: #fafcfb;
+  --timber: #14201d;
+  --slate: #465751;
+  --water: #0e4a3e;
+  --water-mid: #17614f;
+  --shallow: #cfe0d9;
+  --concrete: #c3cdc8;
+  --concrete-dark: #8f9a95;
+  --yellow: #ffc61a;
+  --stop: #b3241a;
+  --stop-pale: #f7e2df;
+  --go: #17704a;
+
+  --sign: 'Special Gothic Expanded One', 'Arial Black', sans-serif;
+  --text: 'Special Gothic', 'Helvetica Neue', Arial, sans-serif;
+  --mono: 'Sometype Mono', ui-monospace, Menlo, monospace;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}

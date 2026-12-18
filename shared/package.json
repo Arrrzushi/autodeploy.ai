@@ -1,0 +1,7 @@
+{
+  "name": "autodeploy-shared",
+  "private": true,
+  "type": "module",
+  "description": "Policy engine, validation, scanner readers and release records. Used by the server and the web app.",
+  "license": "MIT"
+}

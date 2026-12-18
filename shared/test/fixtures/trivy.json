@@ -1,0 +1,51 @@
+{
+  "SchemaVersion": 2,
+  "CreatedAt": "2026-12-18T09:13:02.114Z",
+  "ArtifactName": "autodeploy/fixture:run",
+  "ArtifactType": "container_image",
+  "Metadata": {
+    "OS": { "Family": "alpine", "Name": "3.22.8" },
+    "ImageID": "sha256:2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+    "RepoTags": ["autodeploy/fixture:run"]
+  },
+  "Results": [
+    { "Target": "autodeploy/fixture:run (alpine 3.22.8)", "Class": "os-pkgs", "Type": "alpine" },
+    {
+      "Target": "Node.js",
+      "Class": "lang-pkgs",
+      "Type": "node-pkg",
+      "Vulnerabilities": [
+        {
+          "VulnerabilityID": "CVE-2026-4800",
+          "PkgID": "lodash@4.17.21",
+          "PkgName": "lodash",
+          "PkgPath": "app/node_modules/lodash/package.json",
+          "PkgIdentifier": { "PURL": "pkg:npm/lodash@4.17.21", "UID": "ff1c2d0f64e8a1b2" },
+          "InstalledVersion": "4.17.21",
+          "FixedVersion": "4.18.0",
+          "Status": "fixed",
+          "SeveritySource": "ghsa",
+          "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2026-4800",
+          "Title": "lodash vulnerable to Code Injection via `_.template` imports key names",
+          "Severity": "HIGH"
+        },
+        {
+          "VulnerabilityID": "CVE-2026-82417",
+          "PkgName": "qs",
+          "PkgIdentifier": { "PURL": "pkg:npm/qs@6.13.0" },
+          "InstalledVersion": "6.13.0",
+          "Status": "affected",
+          "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2026-82417",
+          "Title": "qs: Denial of Service via Attacker Controlled isBuffer",
+          "Severity": "MEDIUM"
+        },
+        {
+          "VulnerabilityID": "GHSA-0000-0000-0000",
+          "PkgName": "example",
+          "InstalledVersion": "1.0.0",
+          "Severity": "NEGLIGIBLE"
+        }
+      ]
+    }
+  ]
+}

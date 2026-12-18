@@ -1,474 +1,258 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import {
-  Github,
-  Rocket,
-  Zap,
-  Shield,
-  Gauge,
-  Cpu,
-  Box,
-  Terminal,
-  Activity,
-  Monitor,
-  Code2,
-  CheckCircle2,
-  ArrowRight,
-  Heart,
-  Twitter,
-  MessageCircle,
-} from 'lucide-react';
-import { validateGitHubUrl } from '../utils/validation';
-import { api } from '../api/client';
-import ParticleBackground from '../components/ParticleBackground';
-import GradientButton from '../components/GradientButton';
-import GlassCard from '../components/GlassCard';
-import FeatureCard from '../components/FeatureCard';
-import {
-  pageVariants,
-  staggerContainer,
-  fadeInUp,
-  lineDraw,
-  nodeGlow,
-} from '../motion/variants';
+import { useEffect, useId, useMemo, useState } from 'react';
+import { Link } from 'react-router';
+import { thresholdPolicy } from '../../../shared/policy.ts';
+import { GATES, type Severity } from '../../../shared/types.ts';
+import { count, GATE_NAME } from '../data/format.ts';
+import { searchRuns } from '../data/search.ts';
+import { useSampleRuns, useSession } from '../data/session.tsx';
+import { deriveRun } from '../sample/derive.ts';
+import { FRONT_PAGE_RUN } from '../sample/recordings.ts';
+import { useReplay } from '../sample/useReplay.ts';
+import { sceneOf } from '../scene/goal.ts';
+import { LockScene } from '../scene/LockScene.tsx';
+import { Board } from '../ui/Board.tsx';
+import { standing } from '../data/format.ts';
+import { useNarrow } from '../ui/useNarrow.ts';
+import { RecordSample } from '../ui/RecordSample.tsx';
+
+const STOPS: { level: Severity | null; label: string; says: string }[] = [
+  { level: null, label: 'Never', says: 'nothing' },
+  { level: 'critical', label: 'Critical', says: 'critical' },
+  { level: 'high', label: 'High', says: 'high or critical' },
+  { level: 'medium', label: 'Medium', says: 'medium or worse' },
+  { level: 'low', label: 'Low', says: 'low or worse' },
+];
+const VULNERABILITIES = GATES.indexOf('vulnerabilities');
+const NO_PADDING: [number, number] = [120, 150];
+
+const KEEPS: Record<(typeof GATES)[number], { opens: string; keeps: string }> = {
+  plan: {
+    opens: 'The stack is known and there is a Dockerfile, yours or one written from a template.',
+    keeps: 'The commit, and the Dockerfile with a reason beside each line that matters.',
+  },
+  build: { opens: 'The image builds from that one commit.', keeps: 'The full build log and the image digest.' },
+  smoke: { opens: 'The container starts, stays up and answers on its health path.', keeps: 'Every request, what was expected and what came back.' },
+  inventory: { opens: 'Every component is listed and none carries a licence you refuse.', keeps: 'The list as an SPDX file, and its hash.' },
+  vulnerabilities: { opens: 'Each known vulnerability is allowed by your policy, or has a reason, a name and an end date.', keeps: 'Each finding, the version that fixes it and the decision.' },
+  preview: { opens: 'The same image runs at an address you can open.', keeps: 'The address and the hour it will be taken down.' },
+};
 
 export default function Landing() {
-  const navigate = useNavigate();
-  const [repoUrl, setRepoUrl] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  useEffect(() => {
+    document.title = 'Autodeploy: nothing reaches production until the water is level';
+  }, []);
+  return (
+    <div className="landing">
+      <Hero />
+      <section className="schedule">
+        <h2>Six gates, always in this order</h2>
+        <ol>
+          {GATES.map((id) => (
+            <li key={id}>
+              <h3>{GATE_NAME[id]}</h3>
+              <p>
+                <strong>Opens when</strong> {lower(KEEPS[id].opens)}
+              </p>
+              <p>
+                <strong>Keeps</strong> {lower(KEEPS[id].keeps)}
+              </p>
+            </li>
+          ))}
+        </ol>
+      </section>
+      <AskWhatShipped />
+      <section className="proof">
+        <div className="proof-text">
+          <h2>A release record anyone can check</h2>
+          <p>
+            A run that passes every gate gets one page: the commit, the image digest, the inventory hash, each finding, each exception and who approved it. The page is
+            signed with an Ed25519 key.
+          </p>
+          <p>Try it on this sample. The check runs in your browser, without asking a server. Change one character and it fails.</p>
+        </div>
+        <RecordSample />
+      </section>
+      <section className="run-it">
+        <div>
+          <h2>Run it on your own machine</h2>
+          <p>
+            The gates need a server that can start containers, so this page alone cannot build your repository. The server runs on your machine, and previews are only
+            reachable from there.
+          </p>
+          <dl className="needs">
+            <div>
+              <dt>Docker</dt>
+              <dd>builds the image, runs the smoke test and the preview</dd>
+            </div>
+            <div>
+              <dt>Syft</dt>
+              <dd>lists the components in the image</dd>
+            </div>
+            <div>
+              <dt>Trivy</dt>
+              <dd>looks up known vulnerabilities</dd>
+            </div>
+            <div>
+              <dt>Node 22 and Git</dt>
+              <dd>run the server and fetch your commit</dd>
+            </div>
+          </dl>
+          <p>PostgreSQL is optional. Without it, runs are kept as files. No account and no API key is needed.</p>
+        </div>
+        <div className="code">
+          <pre>
+            <code>{`git clone https://github.com/Arrrzushi/autodeploy.ai.git
+cd autodeploy.ai/backend
+npm install
+npm start`}</code>
+          </pre>
+          <p>
+            Then <Link to="/new">connect this page to it</Link>.
+          </p>
+        </div>
+      </section>
+      <footer className="foot">
+        <p>Autodeploy is open source under the MIT licence.</p>
+        <a href="https://github.com/Arrrzushi/autodeploy.ai">Source on GitHub</a>
+      </footer>
+    </div>
+  );
+}
 
-  const handleAnalyze = async () => {
-    if (!repoUrl.trim()) {
-      setError('Please enter a GitHub repository URL');
-      return;
-    }
+const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
-    if (!validateGitHubUrl(repoUrl)) {
-      setError('Invalid GitHub URL. Format: https://github.com/username/repo');
-      return;
-    }
-
-    setError('');
-    setLoading(true);
-
-    try {
-      const response = await api.analyzeRepo(repoUrl);
-      navigate('/analysis', { state: { data: response.data } });
-    } catch (err: any) {
-      console.error('Analysis error:', err);
-      setError(err.response?.data?.error || 'Failed to analyze repository');
-      setLoading(false);
-    }
-  };
-
-  const handleKeyPress = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') {
-      handleAnalyze();
-    }
-  };
-
-  const features = [
-    {
-      icon: Cpu,
-      title: 'AI-Powered Analysis',
-      description: 'Advanced AI models analyze your codebase and detect tech stack automatically',
-    },
-    {
-      icon: Code2,
-      title: 'Smart Dockerfile Generation',
-      description: 'Creates optimized, production-ready Dockerfiles with best practices',
-    },
-    {
-      icon: Rocket,
-      title: 'One-Click Deployment',
-      description: 'Deploy to NodeOps infrastructure with a single button click',
-    },
-    {
-      icon: Activity,
-      title: 'Real-Time Monitoring',
-      description: 'Monitor logs, metrics, and container health in real-time',
-    },
-    {
-      icon: Shield,
-      title: 'Security-First',
-      description: 'Multi-stage builds, non-root users, and security best practices',
-    },
-  ];
-
-  const steps = [
-    { icon: Github, label: 'Paste GitHub URL' },
-    { icon: Zap, label: 'AI Analysis' },
-    { icon: Box, label: 'Dockerfile' },
-    { icon: Rocket, label: 'Deploy' },
-    { icon: Monitor, label: 'Monitor' },
-  ];
+function Hero() {
+  const narrow = useNarrow();
+  const id = useId();
+  const [stop, setStop] = useState(2);
+  const choice = STOPS[stop]!;
+  const policy = useMemo(() => thresholdPolicy(choice.level), [choice.level]);
+  const now = useMemo(() => new Date(), []);
+  const final = useMemo(() => deriveRun(FRONT_PAGE_RUN, policy, [], now), [policy, now]);
+  const passes = final.status === 'released';
+  // The page opens with the boat already part way up, and lets it reach the gate.
+  const replay = useReplay(passes ? GATES.length : VULNERABILITIES, { gate: 3, share: 0.25 });
+  const run = replay.playing ? deriveRun(FRONT_PAGE_RUN, policy, [], now, replay.moment) : final;
+  const scene = useMemo(() => sceneOf(run), [run]);
+  const reasons = final.gates.vulnerabilities.reasons;
 
   return (
-        <motion.div
-      className="min-h-screen bg-bgDark"
-      variants={pageVariants}
-      initial="initial"
-      animate="animate"
-      exit="exit"
-    >
-      {/* Hero Section */}
-      <section className="relative min-h-screen flex items-center justify-center overflow-hidden pt-20">
-        <ParticleBackground />
-        
-        {/* Mesh gradient overlay */}
-        <div className="absolute inset-0 mesh-gradient opacity-50" />
-
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10 py-20">
-        <motion.div
-            className="text-center"
-            variants={staggerContainer}
-            initial="initial"
-            animate="animate"
-          >
-            <motion.h1
-              className="text-5xl md:text-6xl lg:text-7xl font-heading font-bold mb-6"
-              variants={fadeInUp}
-            >
-              <span className="gradient-text">Autonomous</span>
-              <br />
-              <span className="text-white">AI-Powered DevOps</span>
-            </motion.h1>
-
-            <motion.p
-              className="text-xl md:text-2xl text-textGrey mb-4 max-w-3xl mx-auto"
-              variants={fadeInUp}
-            >
-              Analyze. Dockerize. Deploy. Monitor — All in One Click.
-            </motion.p>
-
-        <motion.div
-              className="mt-12 mb-16 max-w-2xl mx-auto"
-              variants={fadeInUp}
-            >
-              <GlassCard>
-          <div className="mb-6">
-                  <label className="block text-sm font-medium text-textGrey mb-3">
-              GitHub Repository URL
-            </label>
-            <div className="relative">
-              <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                      <Github className="h-5 w-5 text-textGrey" />
-              </div>
-              <input
-                type="text"
-                value={repoUrl}
-                onChange={(e) => setRepoUrl(e.target.value)}
-                onKeyPress={handleKeyPress}
-                placeholder="https://github.com/username/repository"
-                      className="input-premium pl-12"
-                disabled={loading}
-              />
-            </div>
-            {error && (
-                    <motion.p
-                      className="mt-2 text-sm text-red-400"
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                    >
-                      {error}
-                    </motion.p>
-            )}
-          </div>
-
-                <GradientButton
-            onClick={handleAnalyze}
-            disabled={loading}
-                  loading={loading}
-                  className="w-full"
-                >
-                  {loading ? 'Analyzing...' : 'Deploy Now'}
-                </GradientButton>
-              </GlassCard>
-            </motion.div>
-          </motion.div>
-        </div>
-      </section>
-
-      {/* Features Grid */}
-      <section className="py-20 relative z-10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <motion.div
-            className="text-center mb-16"
-            variants={fadeInUp}
-            initial="initial"
-            whileInView="animate"
-            viewport={{ once: true }}
-          >
-            <h2 className="text-4xl md:text-5xl font-heading font-bold mb-4">
-              <span className="gradient-text">Powerful Features</span>
-            </h2>
-            <p className="text-textGrey text-lg max-w-2xl mx-auto">
-              Everything you need for modern DevOps automation
-            </p>
-          </motion.div>
-
-          <motion.div
-            className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8"
-            variants={staggerContainer}
-            initial="initial"
-            whileInView="animate"
-            viewport={{ once: true }}
-          >
-            {features.map((feature, index) => (
-              <FeatureCard
-                key={feature.title}
-                icon={feature.icon}
-                title={feature.title}
-                description={feature.description}
-                delay={index * 0.1}
-              />
-            ))}
-          </motion.div>
-        </div>
-      </section>
-
-      {/* Architecture / How It Works */}
-      <section className="py-20 relative z-10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <motion.div
-            className="text-center mb-16"
-            variants={fadeInUp}
-            initial="initial"
-            whileInView="animate"
-            viewport={{ once: true }}
-          >
-            <h2 className="text-4xl md:text-5xl font-heading font-bold mb-4">
-              <span className="gradient-text">How It Works</span>
-            </h2>
-          </motion.div>
-
-          <div className="grid grid-cols-1 md:grid-cols-5 gap-4 md:gap-8 items-center relative">
-            {steps.map((step, index) => (
-              <motion.div
-                key={index}
-                className="text-center relative"
-                variants={fadeInUp}
-                initial="initial"
-                whileInView="animate"
-                viewport={{ once: true }}
-                transition={{ delay: index * 0.1 }}
-              >
-                <motion.div
-                  className="inline-flex p-6 rounded-2xl bg-gradient-to-br from-electricCyan/20 to-neonPurple/20 border border-electricCyan/30 mb-4"
-                  variants={nodeGlow}
-                  whileHover="hover"
-                >
-                  <step.icon className="w-8 h-8 text-electricCyan" />
-                </motion.div>
-                <p className="text-textGrey font-medium">{step.label}</p>
-                {index < steps.length - 1 && (
-                  <motion.div
-                    className="hidden md:block absolute top-12 left-full w-full h-0.5 bg-gradient-to-r from-electricCyan to-neonPurple origin-left"
-                    initial={{ scaleX: 0 }}
-                    whileInView={{ scaleX: 1 }}
-                    viewport={{ once: true }}
-                    transition={{ delay: index * 0.1 + 0.3, duration: 0.5 }}
-                  />
-                )}
-              </motion.div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Dashboard Preview */}
-      <section className="py-20 relative z-10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <motion.div
-            className="text-center mb-16"
-            variants={fadeInUp}
-            initial="initial"
-            whileInView="animate"
-            viewport={{ once: true }}
-          >
-            <h2 className="text-4xl md:text-5xl font-heading font-bold mb-4">
-              <span className="gradient-text">Real-Time Dashboard</span>
-            </h2>
-            <p className="text-textGrey text-lg max-w-2xl mx-auto">
-              Monitor your deployments with live metrics and logs
-            </p>
-        </motion.div>
-
-        <motion.div
-            variants={fadeInUp}
-            initial="initial"
-            whileInView="animate"
-            viewport={{ once: true }}
-            className="relative"
-          >
-            <GlassCard className="p-0 overflow-hidden">
-              <div className="bg-bgDark-lighter p-8">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
-                  <div className="glass-card p-4">
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-textGrey text-sm">CPU Usage</span>
-                      <span className="text-electricCyan font-bold">15.5%</span>
-                    </div>
-                    <div className="w-full bg-white/5 rounded-full h-2">
-                      <div className="bg-gradient-to-r from-electricCyan to-neonPurple h-2 rounded-full" style={{ width: '15.5%' }} />
-                    </div>
-                  </div>
-                  <div className="glass-card p-4">
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-textGrey text-sm">Memory</span>
-                      <span className="text-electricCyan font-bold">192MB</span>
-                    </div>
-                    <div className="w-full bg-white/5 rounded-full h-2">
-                      <div className="bg-gradient-to-r from-electricCyan to-neonPurple h-2 rounded-full" style={{ width: '25.6%' }} />
-                    </div>
-                  </div>
-                  <div className="glass-card p-4">
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-textGrey text-sm">Status</span>
-                      <span className="text-lime font-bold">● Live</span>
-                    </div>
-                    <div className="text-textGrey text-sm">Uptime: 2h 34m</div>
-                  </div>
-                </div>
-                <div className="glass-card p-4">
-                  <h4 className="text-white font-semibold mb-3">Recent Logs</h4>
-                  <div className="font-mono text-xs text-textGrey space-y-1">
-                    <div>[2024-01-01 12:34:56] Container started successfully</div>
-                    <div>[2024-01-01 12:34:57] Application initializing...</div>
-                    <div>[2024-01-01 12:34:58] Server listening on port 3000</div>
-                  </div>
-                </div>
-            </div>
-            </GlassCard>
-          </motion.div>
-          </div>
-      </section>
-
-      {/* Security Section */}
-      <section className="py-20 relative z-10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <motion.div
-            className="text-center mb-16"
-            variants={fadeInUp}
-            initial="initial"
-            whileInView="animate"
-            viewport={{ once: true }}
-          >
-            <motion.div
-              className="inline-flex p-4 rounded-2xl bg-gradient-to-br from-electricCyan/20 to-neonPurple/20 border border-electricCyan/30 mb-6"
-              animate={{ rotate: [0, 5, -5, 0] }}
-              transition={{ duration: 4, repeat: Infinity }}
-            >
-              <Shield className="w-12 h-12 text-electricCyan" />
-            </motion.div>
-            <h2 className="text-4xl md:text-5xl font-heading font-bold mb-4">
-              <span className="gradient-text">Security & Best Practices</span>
-            </h2>
-          </motion.div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            {[
-              { title: 'Multi-Stage Builds', desc: 'Optimized image size and security' },
-              { title: 'Non-Root Containers', desc: 'Enhanced security isolation' },
-              { title: 'Health Monitoring', desc: 'Real-time health checks and alerts' },
-            ].map((item, index) => (
-              <motion.div
-                key={item.title}
-                variants={fadeInUp}
-                initial="initial"
-                whileInView="animate"
-                viewport={{ once: true }}
-                transition={{ delay: index * 0.1 }}
-              >
-                <GlassCard>
-                  <div className="flex items-start gap-4">
-                    <CheckCircle2 className="w-6 h-6 text-electricCyan flex-shrink-0 mt-1" />
-                    <div>
-                      <h3 className="text-white font-semibold mb-2">{item.title}</h3>
-                      <p className="text-textGrey">{item.desc}</p>
-                    </div>
-                  </div>
-                </GlassCard>
-              </motion.div>
-            ))}
-            </div>
-          </div>
-      </section>
-
-      {/* Get Started Block */}
-      <section className="py-20 relative z-10">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-          <motion.div
-            variants={fadeInUp}
-            initial="initial"
-            whileInView="animate"
-            viewport={{ once: true }}
-          >
-            <h2 className="text-4xl md:text-5xl font-heading font-bold mb-12">
-              <span className="gradient-text">Get Started in Seconds</span>
-            </h2>
-
-            <GradientButton
-              onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-              className="text-lg"
-            >
-              Try It Now <ArrowRight className="w-5 h-5" />
-            </GradientButton>
-          </motion.div>
-            </div>
-      </section>
-
-      {/* Footer */}
-      <footer className="relative z-10 border-t border-white/10 py-12">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-8 mb-8">
-            <div>
-              <h3 className="text-white font-heading font-bold mb-4">AutoDeploy.AI</h3>
-              <p className="text-textGrey text-sm">
-                AI-powered autonomous DevOps for the modern developer
-            </p>
-          </div>
-            <div>
-              <h4 className="text-white font-semibold mb-4">Product</h4>
-              <ul className="space-y-2 text-textGrey text-sm">
-                <li><a href="#" className="hover:text-electricCyan transition-colors">Features</a></li>
-                <li><a href="#" className="hover:text-electricCyan transition-colors">Pricing</a></li>
-                <li><a href="#" className="hover:text-electricCyan transition-colors">Documentation</a></li>
-              </ul>
-            </div>
-            <div>
-              <h4 className="text-white font-semibold mb-4">Resources</h4>
-              <ul className="space-y-2 text-textGrey text-sm">
-                <li><a href="https://github.com/Arrrzushi/autodeploy.ai" target="_blank" rel="noopener noreferrer" className="hover:text-electricCyan transition-colors">GitHub</a></li>
-                <li><a href="https://nodeops.network" target="_blank" rel="noopener noreferrer" className="hover:text-electricCyan transition-colors">NodeOps</a></li>
-                <li><a href="#" className="hover:text-electricCyan transition-colors">Blog</a></li>
-              </ul>
-            </div>
-            <div>
-              <h4 className="text-white font-semibold mb-4">Connect</h4>
-              <div className="flex gap-4">
-                <a href="#" className="text-textGrey hover:text-electricCyan transition-colors">
-                  <Twitter className="w-5 h-5" />
-                </a>
-                <a href="#" className="text-textGrey hover:text-electricCyan transition-colors">
-                  <MessageCircle className="w-5 h-5" />
-                </a>
-                <a href="https://github.com/Arrrzushi/autodeploy.ai" target="_blank" rel="noopener noreferrer" className="text-textGrey hover:text-electricCyan transition-colors">
-                  <Github className="w-5 h-5" />
-                </a>
-              </div>
+    <section className="hero">
+      <div className="hero-words">
+        <h1>Nothing reaches production until the water is level.</h1>
+        <p>
+          Autodeploy builds your repository, tests it, lists every component and checks it against your policy. Each gate opens only when its step has passed.
+        </p>
+        <p className="hero-actions">
+          <Link className="beam" to={`/runs/${FRONT_PAGE_RUN.id}?play`}>
+            Watch the full run
+          </Link>
+          <Link className="plain" to="/new">
+            Deploy a repository
+          </Link>
+        </p>
       </div>
-    </div>
-          <div className="border-t border-white/10 pt-8 text-center">
-            <p className="text-textGrey text-sm">
-              Built with <Heart className="w-4 h-4 inline text-red-500" /> for{' '}
-              <span className="gradient-text">NodeOps Hackathon</span>
-            </p>
+      <LockScene
+        className="hero-lock"
+        camera={narrow ? 'follow' : 'fit'}
+        waterline={0.775}
+        padding={NO_PADDING}
+        goal={scene.goal}
+        lamps={scene.lamps}
+        held={scene.held}
+        label={`A boat in a staircase of six locks. ${standing(run)}.`}
+        signs={GATES.map((g) => (
+          <span key={g} className="name-sign">
+            {GATE_NAME[g]}
+          </span>
+        ))}
+        notice={
+          <p className="gate-notice">
+            <strong>Held.</strong> {reasons[0]}
+            {reasons.length > 1 ? ` And ${reasons.length - 1} more.` : ''}
+          </p>
+        }
+      />
+      <div className="rule-board">
+        <label htmlFor={id}>Hold the boat when a vulnerability is rated</label>
+        <div className="gauge">
+          <input
+            id={id}
+            type="range"
+            min={0}
+            max={STOPS.length - 1}
+            step={1}
+            value={stop}
+            aria-valuetext={choice.level ? `${choice.label} or worse` : 'Never hold'}
+            onChange={(e) => {
+              setStop(Number(e.target.value));
+              replay.finish();
+            }}
+          />
+          <div className="gauge-marks" aria-hidden="true">
+            {STOPS.map((s, i) => (
+              <span key={s.label} className={i === stop ? 'on' : ''}>
+                {s.label}
+              </span>
+            ))}
           </div>
         </div>
-      </footer>
-    </motion.div>
+        <p className="rule-result" role="status">
+          <Board status={passes ? 'passed' : 'held'} size={22} />
+          <span>
+            <strong>{passes ? 'Let through.' : 'Held.'}</strong>{' '}
+            {passes
+              ? `${choice.level ? `No finding is rated ${choice.says}` : 'The policy holds nothing'}, so all ${FRONT_PAGE_RUN.findings.length} go on the release record.`
+              : `${count(reasons.length, 'finding is', 'findings are')} rated ${choice.says}.`}
+          </span>
+        </p>
+        <p className="rule-note">Sample run of a small Node app. The findings are real advisories, judged by the same code the server uses.</p>
+      </div>
+    </section>
+  );
+}
+
+function AskWhatShipped() {
+  const { policy } = useSession();
+  const runs = useSampleRuns(policy);
+  const [query, setQuery] = useState('lodash');
+  const id = useId();
+  const hits = query.trim() === '' ? [] : searchRuns(runs, query).filter((h) => h.components.length > 0);
+  const released = hits.filter((h) => h.run.status === 'released').length;
+  return (
+    <section className="ask">
+      <div>
+        <h2>Did we ship it?</h2>
+        <p>
+          That is the first question when a vulnerability makes the news, and since{' '}
+          <a href="https://eur-lex.europa.eu/eli/reg/2024/2847/oj">11 September 2026</a> makers of digital products sold in the EU have 24 hours to give a first warning when
+          one is being exploited. Autodeploy keeps the inventory of every run, so you can ask.
+        </p>
+      </div>
+      <div className="ask-tool">
+        <label htmlFor={id}>Component or vulnerability</label>
+        <input id={id} type="search" value={query} placeholder="lodash@4.17.21" autoComplete="off" spellCheck={false} onChange={(e) => setQuery(e.target.value)} />
+        <ul aria-live="polite">
+          {hits.map(({ run, components }) => (
+            <li key={run.id}>
+              <Board status={run.status} />
+              <Link to={`/runs/${run.id}`}>{run.subject}</Link>
+              <span>
+                {components[0]!.name} {components[0]!.version}
+                {components.length > 1 ? ` and ${components.length - 1} more` : ''}
+              </span>
+              <span>{standing(run)}</span>
+            </li>
+          ))}
+        </ul>
+        {hits.length === 0 ? (
+          <p className="none">{query.trim() === '' ? 'Type a name, such as express, qs or CVE-2026-4800.' : 'None of the sample runs contains that.'}</p>
+        ) : (
+          <p className="none">
+            {hits.length} of {runs.length} sample runs contain it. {released === 0 ? 'None of them was released.' : `${count(released, 'was', 'were')} released.`}
+          </p>
+        )}
+      </div>
+    </section>
   );
 }
