@@ -42,7 +42,12 @@ function nodeDockerfile(pkg: PackageJson, files: Set<string>, major: string, por
   }[manager];
   const production = { npm: `${install} --omit=dev`, pnpm: `${install} --prod`, yarn: `${install} --production` }[manager];
   const built = Boolean(pkg.scripts?.build);
-  const start = pkg.scripts?.start ? [manager, 'start'] : ['node', pkg.main || ['server.js', 'app.js', 'index.js'].find((f) => files.has(f)) || 'index.js'];
+  const script = pkg.scripts?.start?.trim();
+  // "node server.js" does not need a package manager to start it. Anything more involved keeps it.
+  const plain = !pkg.scripts?.prestart && script?.match(/^node((?: [\w./=-]+)+)$/)?.[1]?.trim().split(' ');
+  const start = script
+    ? plain ? ['node', ...plain] : [manager, 'start']
+    : ['node', pkg.main || ['server.js', 'app.js', 'index.js'].find((f) => files.has(f)) || 'index.js'];
   const out: DockerfileLine[] = [
     line(`FROM ${base} AS base`, 'Alpine keeps the inventory short: fewer packages, fewer findings.'),
     line('WORKDIR /app'),
@@ -67,6 +72,9 @@ function nodeDockerfile(pkg: PackageJson, files: Set<string>, major: string, por
     line(`ENV NODE_ENV=production PORT=${port}`),
     line('COPY --from=deps /app/node_modules ./node_modules'),
     line(built ? 'COPY --from=build /app ./src-build' : 'COPY . .'),
+    ...(start[0] === 'node'
+      ? [line('RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn* /opt/yarn*', 'The app never calls npm, and npm brings packages and findings of its own.')]
+      : []),
     line('USER node', 'A break-in does not start with root.'),
     line(`EXPOSE ${port}`),
     healthcheck(port, healthPath),

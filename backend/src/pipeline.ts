@@ -373,10 +373,20 @@ export class Pipeline {
         throw error;
       }
     });
-    const record = buildRecord(run, await this.deps.store.getPolicy(), new Date());
-    await this.deps.store.saveRecord(run.id, this.deps.signer.sign(record));
-    run.status = 'released';
-    run.finishedAt = record.releasedAt;
+    const policy = await this.deps.store.getPolicy();
+    try {
+      const record = buildRecord(run, policy, new Date());
+      await this.deps.store.saveRecord(run.id, this.deps.signer.sign(record));
+      run.policy = policy;
+      run.status = 'released';
+      run.finishedAt = record.releasedAt;
+    } catch (error) {
+      // For example a stricter policy saved a moment ago. Without a record there is no release, so nothing stays up.
+      await stopStack(run.id, 'preview');
+      delete run.evidence.preview;
+      this.close(run, 'preview', 'failed', [error instanceof Error ? error.message : String(error)]);
+      throw error;
+    }
   }
 
   evidenceFile(runId: string, name: 'sbom.spdx.json' | 'trivy.json'): string {

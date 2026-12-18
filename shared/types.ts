@@ -153,6 +153,8 @@ export interface Run {
   gates: Record<GateId, GateState>;
   evidence: Evidence;
   exceptions: Exception[];
+  /** The policy a released run was judged by. Later policies do not change what happened. */
+  policy?: Policy;
   logs: LogLine[];
 }
 

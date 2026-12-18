@@ -166,7 +166,8 @@ interface RunViewProps {
 const PADDING: [number, number] = [112, 152];
 
 function RunView({ run, jump, note, controls, onException, onStop, onSbom, openRecord }: RunViewProps) {
-  const { policy } = useSession();
+  const { policy: today } = useSession();
+  const policy = run.policy ?? today;
   const narrow = useNarrow();
   const title = run.subject ?? run.repoName;
   useTitle(title);

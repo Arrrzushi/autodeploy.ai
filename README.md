@@ -1,5 +1,7 @@
 # Autodeploy
 
+[![Real run](https://github.com/Arrrzushi/autodeploy.ai/actions/workflows/real-run.yml/badge.svg)](https://github.com/Arrrzushi/autodeploy.ai/actions/workflows/real-run.yml)
+
 A deploy pipeline drawn as a staircase of canal locks: a release only moves up when its tests, its components and its vulnerabilities pass your policy.
 
 ![A deploy held at the vulnerabilities gate, with the reason on a board above it](docs/held.jpg)
@@ -72,7 +74,15 @@ npm run check
 npm run build
 ```
 
-The pipeline tests use small stand-ins for Docker, Syft and Trivy, so they run anywhere. They cover the order of the gates, held and failed runs, exceptions, signing and clean up. They do not replace a run with the real programs.
+These use small stand-ins for Docker, Syft and Trivy, so they run anywhere. They cover the order of the gates, held and failed runs, exceptions, signing and clean up.
+
+```
+npm run real-run
+```
+
+This one uses the real programs and needs the API running. It deploys public repositories from GitHub: two Express apps, a FastAPI app, a Go app, one with its own Dockerfile and one with a database. It counts the findings again from the file Trivy wrote, opens held gates with exceptions, visits each preview, tries to pass off a changed record and checks that no container is left behind. It also tries a broken health path, a repository with no app in it, a missing branch and a missing repository.
+
+GitHub runs all of this on every push, then does one more deploy by clicking through the page in Chrome. See [the results](https://github.com/Arrrzushi/autodeploy.ai/actions/workflows/real-run.yml).
 
 ## Structure
 
@@ -81,6 +91,7 @@ The pipeline tests use small stand-ins for Docker, Syft and Trivy, so they run a
 - `frontend/` the page, built with Vite, React and TypeScript
 - `frontend/src/scene/` the lock: model, drawing and React wrapper
 - `frontend/src/sample/` the sample runs
+- `e2e/` the real run, through the API and through the page
 
 `npm run build` writes a static site to `frontend/dist`. It uses relative paths, so any static host or folder will do. `docker compose up web` serves the same page with nginx.
 

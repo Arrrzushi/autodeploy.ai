@@ -137,6 +137,15 @@ describe('pipeline with stand-in tools', () => {
     assert.ok(run.logs.some((l) => l.gate === 'smoke' && l.text === 'panic: no such file'));
   });
 
+  it('keeps the policy a run was released under', async () => {
+    const open = { ...DEFAULT_POLICY, severities: { critical: 'record', high: 'record', medium: 'record', low: 'record', unknown: 'record' } } as const;
+    await call('PUT', '/api/policy', open);
+    const run = await deploy();
+    await call('PUT', '/api/policy', DEFAULT_POLICY);
+    assert.equal(run.status, 'released');
+    assert.deepEqual((await call('GET', `/api/runs/${run.id}`)).body.policy, open);
+  });
+
   it('does not call a preview ready until it answers', async () => {
     await call('PUT', '/api/policy', { ...DEFAULT_POLICY, severities: { critical: 'record', high: 'record', medium: 'record', low: 'record', unknown: 'record' } });
     process.env.DOCKER_FAKE_PREVIEW_PORT = '1';

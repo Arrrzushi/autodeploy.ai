@@ -47,6 +47,7 @@ try {
     await page.reload();
     await page.waitForTimeout(9000);
     await shot('4-released');
+    await page.getByText('Every finding is allowed or recorded').waitFor({ timeout: 5000 });
   }
   if (run.status !== 'released') throw new Error(`Not released: ${run.status}`);
   await page.goto(`${PAGE}/#/runs/${id}/record`);

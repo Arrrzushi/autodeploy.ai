@@ -35,7 +35,15 @@ describe('plan', () => {
     assert.match(write!, /^FROM node:22-alpine AS base/);
     assert.match(write!, /RUN npm ci --omit=dev/);
     assert.match(write!, /^USER node$/m);
-    assert.match(write!, /CMD \["npm","start"\]/);
+    assert.match(write!, /CMD \["node","server\.js"\]/);
+    assert.match(write!, /rm -rf \/usr\/local\/lib\/node_modules/);
+  });
+  it('keeps npm when the start script needs it', async () => {
+    for (const scripts of [{ start: 'next start' }, { start: 'node a.js && id' }, { prestart: 'node setup.js', start: 'node a.js' }]) {
+      const { write } = await makePlan(repo({ 'package.json': JSON.stringify({ scripts }) }), open, null);
+      assert.match(write!, /CMD \["npm","start"\]/);
+      assert.equal(/rm -rf \/usr/.test(write!), false);
+    }
   });
   it('keeps an odd entry point inside quotes', async () => {
     const dir = repo({ 'package.json': JSON.stringify({ main: 'a.js"]\nRUN id' }) });
