@@ -15,7 +15,7 @@ import { buildRecord } from '../../shared/record.ts';
 import { GATES, type GateId, type GateState, type Run } from '../../shared/types.ts';
 import type { RunRequest } from '../../shared/validate.ts';
 import type { Config } from './config.ts';
-import { buildImage, buildProgress, containerLogs, imageRef, smokeTest, startStack, stopStack } from './docker.ts';
+import { buildImage, buildProgress, containerLogs, imageRef, smokeTest, startStack, stopStack, untilItAnswers } from './docker.ts';
 import { makePlan } from './plan.ts';
 import { checkout } from './repo.ts';
 import { exploitedList, scanImage, takeInventory, type ExploitedList } from './scan.ts';
@@ -315,10 +315,11 @@ export class Pipeline {
           const stack = await startStack(run.id, 'smoke', port, run.database, signal);
           const checks = await smokeTest(run.id, stack.address, healthPath, { signal, onProgress: progress, timeoutMs: this.deps.smokeTimeoutMs });
           run.evidence.smoke = { checks };
-          for (const line of await containerLogs(run.id, 'smoke')) this.log(run, 'smoke', line);
           const verdict = checkSmoke(checks);
           if (!verdict.pass) throw new Held(verdict.reasons);
         } finally {
+          // Also after a crash: what the app wrote last is the reason people look for.
+          for (const line of await containerLogs(run.id, 'smoke').catch(() => [])) this.log(run, 'smoke', line);
           await stopStack(run.id, 'smoke');
         }
       });
@@ -351,10 +352,15 @@ export class Pipeline {
         if (!verdict.pass) throw new Held(verdict.reasons);
       });
     }
-    await this.gate(job, 'preview', async () => {
+    await this.gate(job, 'preview', async (progress) => {
       const plan = run.evidence.plan!;
       try {
         const stack = await startStack(run.id, 'preview', plan.port, run.database, signal);
+        // An address that does not answer yet is not a preview.
+        if (!(await untilItAnswers(`autodeploy-${run.id}-preview`, stack.address, plan.healthPath, { signal, timeoutMs: this.deps.smokeTimeoutMs, onProgress: progress }))) {
+          for (const line of await containerLogs(run.id, 'preview')) this.log(run, 'preview', line);
+          throw new Error('The preview started but never answered.');
+        }
         const url = new URL(`http://${stack.address}`);
         url.hostname = this.deps.config.previewHost;
         run.evidence.preview = {

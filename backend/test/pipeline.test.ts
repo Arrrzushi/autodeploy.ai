@@ -128,6 +128,27 @@ describe('pipeline with stand-in tools', () => {
     assert.equal((await call('POST', `/api/runs/${run.id}/recheck`)).status, 409);
   });
 
+  it('says so when the app stops at once, and shows its last lines', async () => {
+    process.env.DOCKER_FAKE_CRASH = '1';
+    const run = await deploy();
+    delete process.env.DOCKER_FAKE_CRASH;
+    assert.equal(run.status, 'failed');
+    assert.match(run.gates.smoke.reasons[0]!, /stopped right after it started, with exit code 2/);
+    assert.ok(run.logs.some((l) => l.gate === 'smoke' && l.text === 'panic: no such file'));
+  });
+
+  it('does not call a preview ready until it answers', async () => {
+    await call('PUT', '/api/policy', { ...DEFAULT_POLICY, severities: { critical: 'record', high: 'record', medium: 'record', low: 'record', unknown: 'record' } });
+    process.env.DOCKER_FAKE_PREVIEW_PORT = '1';
+    const run = await deploy();
+    delete process.env.DOCKER_FAKE_PREVIEW_PORT;
+    await call('PUT', '/api/policy', DEFAULT_POLICY);
+    assert.equal(run.status, 'failed');
+    assert.deepEqual(run.gates.preview.reasons, ['The preview started but never answered.']);
+    assert.equal(run.evidence.preview, undefined);
+    assert.equal((await call('GET', `/api/runs/${run.id}/record`)).status, 404);
+  });
+
   it('fails at the build gate with the last line Docker wrote', async () => {
     process.env.DOCKER_FAKE_BUILD = 'fail';
     const run = await deploy();

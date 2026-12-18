@@ -12,6 +12,7 @@
     "web": "npm run dev --prefix frontend",
     "build": "npm run build --prefix frontend",
     "check": "npm run typecheck --prefix backend && npm run lint --prefix frontend",
-    "test": "npm test --prefix backend && npm test --prefix frontend"
+    "test": "npm test --prefix backend && npm test --prefix frontend",
+    "real-run": "node e2e/api.mts"
   }
 }

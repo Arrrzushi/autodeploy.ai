@@ -90,9 +90,18 @@ export async function startStack(
     { signal, env },
   );
   const container = stdout.trim();
-  const mapped = await mustRun('docker', ['port', name, `${port}/tcp`], { signal });
+  const mapped = await run('docker', ['port', name, `${port}/tcp`], { signal });
   const address = mapped.stdout.match(/127\.0\.0\.1:(\d+)/)?.[0];
-  if (!address) throw new Error(`The container does not publish port ${port}.`);
+  if (!address) {
+    // Docker drops the port when the program has already ended.
+    const state = await run('docker', ['inspect', '--format', '{{.State.Running}} {{.State.ExitCode}}', name], { signal });
+    const [running, code] = state.stdout.trim().split(' ');
+    throw new Error(
+      running === 'false'
+        ? `The app stopped right after it started, with exit code ${code}. The log has its last lines.`
+        : `The container does not publish port ${port}.`,
+    );
+  }
   return { address, container };
 }
 
@@ -129,6 +138,28 @@ async function ask(url: string): Promise<{ status: number; ms: number } | { erro
   }
 }
 
+const staysUp = async (name: string): Promise<boolean> =>
+  (await run('docker', ['inspect', '--format', '{{.State.Running}} {{.RestartCount}}', name])).stdout.trim() === 'true 0';
+
+/** Waits until the app answers at all. Gives up early when its container has stopped. */
+export async function untilItAnswers(
+  name: string,
+  address: string,
+  healthPath: string,
+  options: { signal?: AbortSignal; timeoutMs?: number; onProgress?: (share: number) => void } = {},
+): Promise<boolean> {
+  const timeoutMs = options.timeoutMs ?? 60_000;
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    options.signal?.throwIfAborted();
+    if ('status' in (await ask(`http://${address}${healthPath}`))) return true;
+    if (!(await staysUp(name))) return false;
+    options.onProgress?.(Math.min(0.8, (Date.now() - started) / timeoutMs));
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  return false;
+}
+
 /** Waits for the app to answer at all, then records what it says on each path. */
 export async function smokeTest(
   runId: string,
@@ -136,14 +167,7 @@ export async function smokeTest(
   healthPath: string,
   options: { signal?: AbortSignal; timeoutMs?: number; onProgress?: (share: number) => void } = {},
 ): Promise<SmokeCheck[]> {
-  const timeoutMs = options.timeoutMs ?? 60_000;
-  const started = Date.now();
-  while (Date.now() - started < timeoutMs) {
-    options.signal?.throwIfAborted();
-    if ('status' in (await ask(`http://${address}${healthPath}`))) break;
-    options.onProgress?.(Math.min(0.8, (Date.now() - started) / timeoutMs));
-    await new Promise((r) => setTimeout(r, 500));
-  }
+  await untilItAnswers(`autodeploy-${runId}-smoke`, address, healthPath, options);
   const health = await ask(`http://${address}${healthPath}`);
   const checks: SmokeCheck[] = [
     {
@@ -164,8 +188,7 @@ export async function smokeTest(
       ms: 'ms' in home ? home.ms : null,
     });
   }
-  const state = await run('docker', ['inspect', '--format', '{{.State.Running}} {{.RestartCount}}', `autodeploy-${runId}-smoke`]);
-  const running = state.stdout.trim() === 'true 0';
+  const running = await staysUp(`autodeploy-${runId}-smoke`);
   checks.push({ name: 'Container stays up', expected: 'running', actual: running ? 'running' : 'stopped', ok: running, ms: null });
   return checks;
 }

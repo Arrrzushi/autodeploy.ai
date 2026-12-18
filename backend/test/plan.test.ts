@@ -44,7 +44,9 @@ describe('plan', () => {
   });
   it('covers Python, Go and static sites', async () => {
     assert.match((await makePlan(repo({ 'requirements.txt': 'fastapi\nuvicorn\n', 'main.py': '' }), open, null)).write!, /"uvicorn","main:app"/);
-    assert.match((await makePlan(repo({ 'go.mod': 'module x' }), open, null)).write!, /distroless/);
+    const go = (await makePlan(repo({ 'go.mod': 'module x' }), open, null)).write!;
+    assert.match(go, /distroless/);
+    assert.match(go, /COPY --from=build \/src \.\//);
     assert.match((await makePlan(repo({ 'package.json': '{"devDependencies":{"vite":"8"}}' }), open, null)).write!, /nginx-unprivileged/);
   });
   it('says what to do when nothing fits', async () => {

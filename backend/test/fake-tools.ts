@@ -26,9 +26,12 @@ if (tool === 'docker') {
   }
   if (args[0] === 'image') console.log('48211904');
   if (args[0] === 'run') console.log('c0ffee');
-  if (args[0] === 'port') console.log('127.0.0.1:' + env.DOCKER_FAKE_PORT);
-  if (args[0] === 'inspect') console.log('true 0');
-  if (args[0] === 'logs') console.log('listening');
+  if (args[0] === 'port') {
+    if (env.DOCKER_FAKE_CRASH) { console.error('no public port published'); process.exit(1); }
+    console.log('127.0.0.1:' + (args[1].endsWith('-preview') && env.DOCKER_FAKE_PREVIEW_PORT || env.DOCKER_FAKE_PORT));
+  }
+  if (args[0] === 'inspect') console.log(env.DOCKER_FAKE_CRASH ? 'false 2' : 'true 0');
+  if (args[0] === 'logs') console.log(env.DOCKER_FAKE_CRASH ? 'panic: no such file' : 'listening');
 }
 if (tool === 'syft') {
   if (args[0] === 'version') console.log('{"version":"1.38.0"}');

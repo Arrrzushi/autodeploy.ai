@@ -42,7 +42,7 @@ jobs:
           timeout 60 sh -c 'until curl -sf http://127.0.0.1:8206/health && curl -sf -o /dev/null http://127.0.0.1:8106/; do sleep 0.5; done'
           curl -s http://127.0.0.1:8206/api/status
       - name: Deploy real repositories through the API
-        run: node e2e/api.ts
+        run: npm run real-run
       - name: Deploy one through the page
         if: success() || failure()
         run: |

@@ -32,7 +32,11 @@ export async function checkout(
     'git',
     [...safe, '-C', dir, 'fetch', '--depth', '1', '--no-tags', '--no-recurse-submodules', '--', remote, ref],
     { signal, onLine, timeoutMs: 180_000 },
-  );
+  ).catch((error: Error) => {
+    if (/couldn't find remote ref|not our ref/i.test(error.message)) throw new Error(`There is no branch, tag or commit called "${ref}" in this repository.`);
+    if (/could not read Username|Repository not found|Authentication failed/i.test(error.message)) throw new Error('This repository does not exist, or it is private.');
+    throw error;
+  });
   await mustRun('git', [...safe, '-C', dir, 'checkout', '--quiet', '--detach', 'FETCH_HEAD'], { signal });
   const { stdout } = await mustRun('git', [...safe, '-C', dir, 'log', '-1', '--format=%H%n%s'], { signal });
   const [commit = '', subject = ''] = stdout.trim().split('\n');

@@ -1,6 +1,6 @@
 /*
  * The real thing: a running server, real Docker, Syft and Trivy, and public
- * repositories from GitHub. Start the API first, then: node e2e/api.ts
+ * repositories from GitHub. Start the API first, then: npm run real-run
  */
 import { execFileSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
@@ -58,6 +58,7 @@ const CASES: Case[] = [
   { name: 'A health path that does not exist', request: { repoUrl: 'https://github.com/heroku/node-js-getting-started', healthPath: '/no-such-page' }, expect: { status: 'held', gate: 'smoke' } },
   { name: 'No app in it', request: { repoUrl: 'https://github.com/github/gitignore' }, expect: { status: 'failed', gate: 'plan' } },
   { name: 'A branch that does not exist', request: { repoUrl: 'https://github.com/heroku/node-js-getting-started', ref: 'no-such-branch' }, expect: { status: 'failed', gate: 'plan' } },
+  { name: 'A repository that does not exist', request: { repoUrl: 'https://github.com/Arrrzushi/no-such-repository' }, expect: { status: 'failed', gate: 'plan' } },
 ];
 
 async function checkReleased(run: Run) {
@@ -116,6 +117,9 @@ async function openHeldGate(run: Run): Promise<Run> {
 await call('PUT', '/api/policy', DEFAULT_POLICY);
 const started = [];
 for (const c of CASES) started.push({ c, id: (await call<Run>('POST', '/api/runs', { previewHours: 1, ...c.request })).id });
+
+// Every run is judged by the default policy before any gate is opened by hand.
+for (const { id } of started) await finish(id);
 
 for (const { c, id } of started) {
   let run = await finish(id);
