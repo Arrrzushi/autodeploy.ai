@@ -1,0 +1,82 @@
+name: Real run
+
+# Deploys public repositories with real Docker, Syft and Trivy.
+on:
+  push:
+    branches: [main, real-run]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - run: npm run setup
+      - run: npm test
+      - run: npm run check
+      - run: npm run build
+
+  real-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - run: npm run setup
+      - run: npm run build
+      - name: Install Syft and Trivy
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sudo sh -s -- -b /usr/local/bin
+          curl -sSfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sudo sh -s -- -b /usr/local/bin
+          syft version && trivy --version && docker version
+      - name: Start the API and the page
+        run: |
+          (npm run api > api.log 2>&1 &)
+          (cd frontend && npx vite preview --host 127.0.0.1 --port 8106 > ../page.log 2>&1 &)
+          timeout 60 sh -c 'until curl -sf http://127.0.0.1:8206/health && curl -sf -o /dev/null http://127.0.0.1:8106/; do sleep 0.5; done'
+          curl -s http://127.0.0.1:8206/api/status
+      - name: Deploy real repositories through the API
+        run: node e2e/api.ts
+      - name: Deploy one through the page
+        if: success() || failure()
+        run: |
+          npm install --no-save --no-package-lock playwright-core
+          node e2e/browser.mjs
+      - if: always()
+        run: cat api.log page.log
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: screenshots, path: shots, if-no-files-found: ignore }
+
+  database-and-web-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      POSTGRES_PASSWORD: only-for-this-check
+      DATABASE_URL: postgresql://autodeploy:only-for-this-check@127.0.0.1:5432/autodeploy
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - run: docker compose --profile database up --detach --wait --build
+      - run: curl -sf http://127.0.0.1:8106/ | grep -i "<title>"
+      - run: npm ci --prefix backend && npm run migrate --prefix backend
+      - name: Runs survive a restart when PostgreSQL keeps them
+        run: |
+          start() { npm run api > api.log 2>&1 & timeout 60 sh -c 'until curl -sf http://127.0.0.1:8206/health; do sleep 0.5; done'; }
+          start
+          curl -s http://127.0.0.1:8206/api/status | grep '"database":"postgresql"'
+          id=$(curl -sf -H 'content-type: application/json' -d '{"repoUrl":"https://github.com/github/gitignore"}' http://127.0.0.1:8206/api/runs | node -pe 'JSON.parse(require("fs").readFileSync(0)).id')
+          status() { curl -sf http://127.0.0.1:8206/api/runs/$id | node -pe 'JSON.parse(require("fs").readFileSync(0)).status'; }
+          until [ "$(status)" = failed ]; do sleep 1; done
+          pkill -f src/server.ts; timeout 20 sh -c 'while curl -sf http://127.0.0.1:8206/health; do sleep 0.5; done'
+          start
+          curl -sf http://127.0.0.1:8206/api/runs/$id | grep '"github/gitignore"' > /dev/null && echo "still there"
+      - if: always()
+        run: cat api.log
