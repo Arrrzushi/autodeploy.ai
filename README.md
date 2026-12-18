@@ -19,7 +19,7 @@ Give it a public GitHub repository. It takes the code through six gates, always 
 
 A gate that does not open says why. A high finding can be allowed for a while, if someone writes a reason, a name and an end date. A release that passes every gate gets a signed, printable record. You can also search all runs for a component or a CVE number and see which releases contain it.
 
-![One run, with the lock on top and the findings below](docs/run.jpg)
+![A real run of a public Express app, released after every gate](docs/run.jpg)
 
 ## Try it without a server
 

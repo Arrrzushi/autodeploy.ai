@@ -89,7 +89,7 @@ export default function Runs() {
                 <Link to={`/runs/${run.id}`} aria-label={`${run.subject ?? run.repoName}, ${standing(run)}`}>
                   <Stair run={run} />
                   <span className="run-name">
-                    <strong>{run.subject ?? 'Fetching the commit'}</strong>
+                    <strong>{run.subject ?? (run.finishedAt ? 'The commit could not be fetched' : 'Fetching the commit')}</strong>
                     <span>
                       {run.repoName}, {refName(run.ref)}
                       {run.commit ? (
