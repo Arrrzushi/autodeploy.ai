@@ -15,6 +15,7 @@ model Run {
   createdAt DateTime
   data      Json     @db.JsonB
   record    Record?
+  job       HostedJob?
 
   @@index([createdAt])
   @@index([status])
@@ -38,4 +39,59 @@ model PolicyVersion {
   createdAt DateTime @default(now())
 
   @@map("policy_versions")
+}
+
+/// Hosted mode only. Ties a run to the GitHub Actions job that does the work, and to whoever asked for it.
+model HostedJob {
+  runId        String    @id
+  /// A keyed hash of the network address, or "owner". The address itself is not stored.
+  visitor      String
+  /// Id of the approved repository, when it is one.
+  sample       String?
+  request      Json      @db.JsonB
+  githubRunId  BigInt?
+  /// SHA-256 of the one-run token. The token itself is not stored.
+  tokenHash    String?
+  /// Number of the last accepted report. An older one is a repeat and changes nothing.
+  seq          Int       @default(0)
+  /// Goes up when the stored run changes, so the page only fetches it then.
+  version      Int       @default(1)
+  /// How many gates the job has finished. The next report has to be about the one after.
+  step         Int       @default(0)
+  /// Progress of the current gate. Null until the job has started it.
+  progress     Float?
+  logLines     Int       @default(0)
+  failedReason String?
+  createdAt    DateTime  @default(now())
+  claimedAt    DateTime?
+  seenAt       DateTime?
+  deadline     DateTime
+  endedAt      DateTime?
+  run          Run       @relation(fields: [runId], references: [id], onDelete: Cascade)
+  logs         HostedLog[]
+  screenshot   HostedScreenshot?
+
+  @@index([createdAt])
+  @@index([endedAt])
+  @@map("hosted_jobs")
+}
+
+/// Log lines of one report.
+model HostedLog {
+  runId String
+  seq   Int
+  lines Json      @db.JsonB
+  job   HostedJob @relation(fields: [runId], references: [runId], onDelete: Cascade)
+
+  @@id([runId, seq])
+  @@map("hosted_logs")
+}
+
+/// What the preview looked like while it was up.
+model HostedScreenshot {
+  runId String    @id
+  png   Bytes
+  job   HostedJob @relation(fields: [runId], references: [runId], onDelete: Cascade)
+
+  @@map("hosted_screenshots")
 }

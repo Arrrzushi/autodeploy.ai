@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_POLICY } from '../../shared/policy.ts';
 import type { Policy, Run, SignedRecord } from '../../shared/types.ts';
+import { checkPolicy } from '../../shared/validate.ts';
 
 export interface Store {
   saveRun(run: Run): Promise<void>;
@@ -60,6 +61,15 @@ export async function fileStore(dir: string): Promise<Store> {
   };
 }
 
+/** PostgreSQL does not keep the order of keys, and the page compares policies as text. */
+export const storedPolicy = (data: unknown): Policy => {
+  const policy = checkPolicy(data);
+  if (!policy.ok) throw new Error(`The stored policy is not valid. ${policy.error}`);
+  return policy.value;
+};
+
+export const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as object;
+
 /** PostgreSQL through Prisma. Loaded only when DATABASE_URL is set. */
 export async function prismaStore(url: string): Promise<Store> {
   const [{ PrismaClient }, { PrismaPg }] = await Promise.all([
@@ -68,7 +78,6 @@ export async function prismaStore(url: string): Promise<Store> {
   ]);
   const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
   await db.$connect();
-  const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as object;
   return {
     async saveRun(run) {
       const row = { repoName: run.repoName, status: run.status, createdAt: new Date(run.createdAt), data: json(run) };
@@ -84,7 +93,7 @@ export async function prismaStore(url: string): Promise<Store> {
     },
     async getPolicy() {
       const row = await db.policyVersion.findFirst({ orderBy: { id: 'desc' } });
-      return row ? (row.data as unknown as Policy) : DEFAULT_POLICY;
+      return row ? storedPolicy(row.data) : DEFAULT_POLICY;
     },
     async savePolicy(policy) {
       await db.policyVersion.create({ data: { data: json(policy) } });
