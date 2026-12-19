@@ -54,6 +54,52 @@ No key or account is needed. Two things are optional, and `.env.example` explain
 
 Building a repository runs its code on your machine, inside Docker. Only build code you trust. The API listens on this machine only, and refuses to listen more widely until you set `AUTODEPLOY_TOKEN`.
 
+## Hosted mode
+
+The same page can be online with a real backend, at no cost. The page and a small API run on Vercel, the runs are kept in a Neon PostgreSQL database, and each run gets its own machine from GitHub Actions, where the same pipeline uses real Docker, Syft and Trivy. This has not been deployed yet. What was tested, and what was not, is at the end of this section.
+
+What people can do there:
+
+- Visitors start one of five repositories on a list, each at one fixed commit, and watch the gates. They can read every run, search, check signatures and try out policy changes.
+- The owner signs in with `AUTODEPLOY_TOKEN` on the New deploy page. Only the owner can start another public repository, write an exception, save the policy or stop a run.
+
+**Why visitors cannot enter any address.** GitHub lists what Actions should not be used for in its [terms for additional products](https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features). Two of the points are using it as part of a serverless application, and using GitHub's machines for work unrelated to the software project of the repository. Building whatever strangers send in comes too close to both, and could cost the owner the account. The listed repositories are the ones this project already tests itself with. After a run of one reaches a verdict, visitors see that run for 24 hours instead of starting another. This is our reading of the terms, not legal advice, and even the list is not certain to be fine. Set `HOSTED_PER_VISITOR=0` to leave all starts to the owner. The owner should keep to their own repositories and ones used to test this project.
+
+**What happens in a run.**
+
+- The API checks the limits, stores the run and starts `.github/workflows/hosted-run.yml`.
+- The job proves which job it is with an identity that GitHub signs. The API accepts only this workflow, on `main`, in the exact GitHub run it started, and gives it a token for this one run. That happens once, before any outside code runs. The token stops working when the run ends, or after 30 minutes.
+- The job reports each gate with its log and evidence. The page asks for what is new every few seconds.
+- The API checks the size and shape of everything, works out the smoke test result, the inventory hash and the known exploited findings itself, and applies the policy. The job decides nothing.
+
+**What the job can reach.** It has no repository secrets, no signing key, no database address and no right to read or change anything on GitHub. Its one permission is to ask for the signed identity. Someone who breaks out of the container still controls that one machine until it is erased, and can send false evidence for that one run.
+
+**The preview does not stay up.** The machine is erased when the job ends, and there is no tunnel to it. The gate starts the image again, asks it for its front page, and keeps the status, the start of the answer and a picture. The page says that there is no address to open.
+
+**What the signature means.** Only the API signs. The record names the GitHub job and says that the job reported the evidence and the API did not see the image itself.
+
+**Limits.** By default 2 new runs per visitor and 10 in total in 24 hours, 2 at the same time, and 200 MB per repository. They are counted in the database, so every copy of the API sees the same numbers. A run is closed when no machine came within 10 minutes, when it has been silent for 3, or after 30. There is no timer on a free serverless host, so this happens when somebody next opens the page. The workflow also stops itself after 25 minutes. Visitor addresses are stored only as a keyed hash. The newest 200 runs are kept.
+
+### Setting it up
+
+- Push the code to `main` first, because GitHub only starts workflows it finds there.
+- Create a Neon project on the free plan. Copy the pooled address and the direct one.
+- Create a fine-grained GitHub token for this repository only, with "Actions: read and write" and an end date. It starts and cancels the workflow.
+- Make a signing key with `npm run keygen --prefix backend`, and a long random owner token.
+- Import the repository in Vercel on the Hobby plan, with the root folder as it is. `vercel.json` has the build settings.
+- Add `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `AUTODEPLOY_TOKEN`, `AUTODEPLOY_SIGNING_KEY` and `HOSTED_GITHUB_TOKEN`, for Production only. `.env.example` explains them, and the optional limits.
+- Deploy. A production build also updates the database tables. If a setting is missing, `/api/status` names it.
+
+Never add a secret to `hosted-run.yml`, and never let a cloud account or a package registry trust that workflow.
+
+Vercel Hobby is for personal, non-commercial use. When a free limit of Vercel or Neon is used up, the site can stop answering until the limit resets.
+
+### What was tested
+
+- The API against a real PostgreSQL, with a stand-in for GitHub: forged, expired and replayed identities, two jobs claiming one run, repeated and missing reports, oversized and misshapen input, limits across two copies of the API, stuck runs and signing.
+- The job program from start to finish with stand-ins for Git, Docker, Syft and Trivy, and the page in Chrome as a visitor and as the owner.
+- Not yet: a job started by GitHub itself, its real signed identity, and a deployment on Vercel and Neon. `npm run hosted-run` runs the job with the real programs for all five repositories. It is part of the checks on GitHub, but has not run there yet.
+
 ## How the interesting part works
 
 **One policy engine.** `shared/policy.ts` decides whether a gate opens. The server uses it on real runs and the page uses it on the sample runs, the slider on the front page and the policy editor, so what you see while editing is what the server will do. Evidence that is missing, unreadable or incomplete holds the gate.
@@ -74,7 +120,7 @@ npm run check
 npm run build
 ```
 
-These use small stand-ins for Docker, Syft and Trivy, so they run anywhere. They cover the order of the gates, held and failed runs, exceptions, signing and clean up.
+These use small stand-ins for Docker, Syft and Trivy, so they run anywhere. They cover the order of the gates, held and failed runs, exceptions, signing and clean up. The tests of the hosted API need a PostgreSQL server and are skipped without one. Set `TEST_DATABASE_URL` to a server on which they may create and drop databases.
 
 ```
 npm run real-run
@@ -88,6 +134,7 @@ GitHub runs all of this on every push, then does one more deploy by clicking thr
 
 - `shared/` policy, validation, scanner readers and records, used on both sides
 - `backend/` the API, the pipeline and the Prisma schema
+- `backend/src/hosted/` the hosted mode: its API, the job that GitHub runs, and the build for Vercel
 - `frontend/` the page, built with Vite, React and TypeScript
 - `frontend/src/scene/` the lock: model, drawing and React wrapper
 - `frontend/src/sample/` the sample runs
