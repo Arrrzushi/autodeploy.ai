@@ -37,7 +37,11 @@ const KEEPS: Record<(typeof GATES)[number], { opens: string; keeps: string }> = 
   preview: { opens: 'The same image runs at an address you can open.', keeps: 'The address and the hour it will be taken down.' },
 };
 
+/** On a hosted site the machine is erased after each run, so no address is kept. */
+const HOSTED_PREVIEW = { opens: 'The same image starts again and answers.', keeps: 'On your own server, its address. On this site, its answer and a picture, because the machine is erased.' };
+
 export default function Landing() {
+  const { hosted } = useSession();
   useEffect(() => {
     document.title = 'Autodeploy: nothing reaches production until the water is level';
   }, []);
@@ -47,17 +51,20 @@ export default function Landing() {
       <section className="schedule">
         <h2>Six gates, always in this order</h2>
         <ol>
-          {GATES.map((id) => (
-            <li key={id}>
-              <h3>{GATE_NAME[id]}</h3>
-              <p>
-                <strong>Opens when</strong> {lower(KEEPS[id].opens)}
-              </p>
-              <p>
-                <strong>Keeps</strong> {lower(KEEPS[id].keeps)}
-              </p>
-            </li>
-          ))}
+          {GATES.map((id) => {
+            const gate = hosted && id === 'preview' ? HOSTED_PREVIEW : KEEPS[id];
+            return (
+              <li key={id}>
+                <h3>{GATE_NAME[id]}</h3>
+                <p>
+                  <strong>Opens when</strong> {lower(gate.opens)}
+                </p>
+                <p>
+                  <strong>Keeps</strong> {lower(gate.keeps)}
+                </p>
+              </li>
+            );
+          })}
         </ol>
       </section>
       <AskWhatShipped />
@@ -75,10 +82,17 @@ export default function Landing() {
       <section className="run-it">
         <div>
           <h2>Run it on your own machine</h2>
-          <p>
-            The gates need a server that can start containers, so this page alone cannot build your repository. The server runs on your machine, and previews are only
-            reachable from there.
-          </p>
+          {hosted ? (
+            <p>
+              This site runs the gates on GitHub machines for <Link to="/new">a short list of repositories</Link>. To build your own, run the server on your machine. Previews then stay
+              up, and are only reachable from there.
+            </p>
+          ) : (
+            <p>
+              The gates need a server that can start containers, so this page alone cannot build your repository. The server runs on your machine, and previews are only
+              reachable from there.
+            </p>
+          )}
           <dl className="needs">
             <div>
               <dt>Docker</dt>

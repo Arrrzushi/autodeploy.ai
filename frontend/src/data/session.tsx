@@ -1,10 +1,11 @@
 import { createContext, use, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import type { HostedStatus } from '../../../shared/hosted.ts';
 import { DEFAULT_POLICY, makeException, type ExceptionDraft } from '../../../shared/policy.ts';
 import type { Exception, Policy, Run } from '../../../shared/types.ts';
 import { checkPolicy } from '../../../shared/validate.ts';
 import { deriveRun } from '../sample/derive.ts';
 import { RECORDINGS } from '../sample/recordings.ts';
-import { Api, ApiError, type ServerStatus } from './api.ts';
+import { Api, ApiError, HostedApi, type ServerStatus } from './api.ts';
 
 /*
  * The page works in one of two ways. With a server it shows real runs. Without
@@ -27,6 +28,10 @@ export interface Session {
   link: Link;
   /** Null in sample mode. */
   api: Api | null;
+  /** Set when the server is a hosted site, where visitors may look but only the owner decides. */
+  hosted: { api: HostedApi; status: HostedStatus } | null;
+  /** False on a hosted site without the owner's token. */
+  mayDecide: boolean;
   policy: Policy;
   savePolicy: (policy: Policy) => Promise<void>;
   sampleExceptions: Readonly<Record<string, Exception[]>>;
@@ -69,7 +74,8 @@ const readPolicy = (value: unknown): Policy | null => {
 const readExceptions = (value: unknown): Record<string, Exception[]> | null =>
   typeof value === 'object' && value !== null && Object.values(value).every(Array.isArray) ? (value as Record<string, Exception[]>) : null;
 
-const BUILT_IN = (import.meta.env.VITE_API_URL as string | undefined) ?? '';
+/** The server this page was built for. Empty when it was built to stand alone. */
+export const BUILT_IN = (import.meta.env.VITE_API_URL as string | undefined) ?? '';
 
 function firstAddress(): ServerAddress | null {
   const url = load(localStorage, 'autodeploy.server', (v) => (typeof v === 'string' ? v : null), BUILT_IN);
@@ -90,9 +96,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [sampleExceptions, setSampleExceptions] = useState(() => load(localStorage, 'autodeploy.exceptions', readExceptions, {}));
 
   const open = useCallback(async (address: ServerAddress): Promise<string | null> => {
-    const api = new Api(address.url, address.token);
     try {
-      const status = await api.status();
+      const plain = new Api(address.url, address.token);
+      const status = await plain.status();
+      const api = status.hosted ? new HostedApi(address.url, address.token) : plain;
       // Reading the policy also proves that the token is accepted.
       const policy = await api.policy();
       setServerPolicy(policy);
@@ -114,11 +121,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [open]);
 
   const api = link.state === 'connected' ? link.api : null;
+  const hosted = useMemo(
+    () => (link.state === 'connected' && link.status.hosted && link.api instanceof HostedApi ? { api: link.api, status: link.status.hosted } : null),
+    [link],
+  );
 
   const value = useMemo<Session>(
     () => ({
       link,
       api,
+      hosted,
+      mayDecide: !hosted || hosted.status.owner,
       policy: api ? (serverPolicy ?? DEFAULT_POLICY) : samplePolicy,
       async savePolicy(policy) {
         if (api) {
@@ -152,7 +165,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setLink({ state: 'none' });
       },
     }),
-    [link, api, serverPolicy, samplePolicy, sampleExceptions, open],
+    [link, api, hosted, serverPolicy, samplePolicy, sampleExceptions, open],
   );
   return <Context value={value}>{children}</Context>;
 }
@@ -201,15 +214,44 @@ export function useSampleRuns(policy: Policy): Run[] {
   }, [policy, sampleExceptions]);
 }
 
-export function useRuns(): Loaded<Run[]> {
-  const { api, policy } = useSession();
+/** The query only matters on a hosted site, which searches in its database. Elsewhere the page has every run. */
+export function useRuns(query = '', wanted = true): Loaded<Run[]> {
+  const { api, hosted, policy } = useSession();
   const sample = useSampleRuns(policy);
-  const server = usePolled(api ? api.runs : null, (runs) => (runs?.some(moving) ? 1500 : 10_000));
+  const asked = useSettled(hosted ? query : '');
+  const load = useMemo(() => (api && wanted ? () => api.runs(asked) : null), [api, asked, wanted]);
+  // A hosted site sleeps when nothing moves. A page left open must not keep its database awake.
+  const server = usePolled(load, (runs) => (hosted ? (runs?.some(moving) ? 6000 : null) : runs?.some(moving) ? 1500 : 10_000));
   return api ? server : { data: sample, error: null, reload: () => undefined };
 }
 
+/** The value once typing has paused. */
+function useSettled(value: string): string {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), 300);
+    return () => clearTimeout(timer);
+  }, [value]);
+  return settled;
+}
+
+/** Asked again on each visit: which samples ran a moment ago, and how many runs are left, changes all the time. */
+export function useHostedStatus(known: HostedStatus): HostedStatus {
+  const { hosted } = useSession();
+  const load = useMemo(() => (hosted ? async () => (await hosted.api.status()).hosted ?? null : null), [hosted]);
+  return usePolled(load, () => null).data ?? known;
+}
+
+/** Recent runs with the evidence that a policy looks at. */
+export function usePolicyRuns(): Loaded<Run[]> {
+  const { api, hosted } = useSession();
+  const all = useRuns('', !hosted);
+  const own = usePolled(hosted ? hosted.api.runsForPolicy : null, () => null);
+  return api && hosted ? own : all;
+}
+
 export function useServerRun(id: string): Loaded<Run> {
-  const { api } = useSession();
+  const { api, hosted } = useSession();
   const load = useMemo(() => (api ? () => api.run(id) : null), [api, id]);
-  return usePolled(load, (run) => (run === null || moving(run) ? 700 : null));
+  return usePolled(load, (run) => (run === null || moving(run) ? (hosted ? 3000 : 700) : null));
 }

@@ -3,7 +3,7 @@ import { DEFAULT_POLICY, checkInventory, checkVulnerabilities } from '../../../s
 import { SEVERITIES, type Policy, type Run, type Severity, type SeverityRule } from '../../../shared/types.ts';
 import { checkPolicy } from '../../../shared/validate.ts';
 import { count } from '../data/format.ts';
-import { useRuns, useSession } from '../data/session.tsx';
+import { usePolicyRuns, useSession } from '../data/session.tsx';
 import { Board } from '../ui/Board.tsx';
 import { Page } from '../ui/Shell.tsx';
 
@@ -21,7 +21,7 @@ const INTRO: Record<Severity, string> = {
 };
 
 export default function PolicyPage() {
-  const { api, policy, savePolicy, sampleExceptions, resetSample } = useSession();
+  const { api, mayDecide, policy, savePolicy, sampleExceptions, resetSample } = useSession();
   const [edit, setEdit] = useState<{ base: Policy; draft: Policy } | null>(null);
   const [licence, setLicence] = useState('');
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -34,7 +34,7 @@ export default function PolicyPage() {
     setEdit({ base: policy, draft: { ...draft, ...part } });
     setMessage(null);
   };
-  const { data: runs } = useRuns();
+  const { data: runs } = usePolicyRuns();
 
   const addLicence = () => {
     const name = licence.trim();
@@ -68,13 +68,13 @@ export default function PolicyPage() {
   return (
     <Page
       title="Policy"
-      lead={api ? 'These rules decide which gates open on this server.' : 'These rules decide which gates open. In sample mode they apply to the sample runs and stay in this browser.'}
+      lead={!mayDecide ? 'These rules decide which gates open on this site. Change them to see what would happen. Only the owner can save.' : api ? 'These rules decide which gates open on this server.' : 'These rules decide which gates open. In sample mode they apply to the sample runs and stay in this browser.'}
     >
       <div className="policy">
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            void save();
+            if (mayDecide) void save();
           }}
         >
           <section>
@@ -163,9 +163,11 @@ export default function PolicyPage() {
             </div>
           </section>
           <div className="save-bar">
-            <button type="submit" className="beam" disabled={!changed || busy}>
-              {busy ? 'Saving' : 'Save policy'}
-            </button>
+            {mayDecide ? (
+              <button type="submit" className="beam" disabled={!changed || busy}>
+                {busy ? 'Saving' : 'Save policy'}
+              </button>
+            ) : null}
             {changed ? (
               <button
                 type="button"
@@ -188,7 +190,7 @@ export default function PolicyPage() {
         </form>
         <aside className="effects" aria-live="polite">
           <h2>{changed ? 'What this change would do' : 'What these rules do'}</h2>
-          <p>{changed ? 'Nothing is saved yet. These are your recent runs, judged by the new rules.' : 'Your recent runs, judged by the rules on the left.'}</p>
+          <p>{changed ? `${mayDecide ? 'Nothing is saved yet. These are your' : 'Nothing is saved. These are the'} recent runs, judged by the new rules.` : `${mayDecide ? 'Your' : 'The'} recent runs, judged by the rules on the left.`}</p>
           <ul>
             {(runs ?? [])
               .filter((r) => r.evidence.smoke)

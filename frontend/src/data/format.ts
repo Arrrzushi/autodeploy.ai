@@ -38,6 +38,7 @@ export function standing(run: Run): string {
   const name = at ? GATE_NAME[at].toLowerCase() : '';
   switch (run.status) {
     case 'released':
+      if (run.evidence.preview?.proof || run.runner) return 'Passed every gate';
       return run.evidence.preview?.stoppedAt ? 'Released, preview stopped' : 'Released';
     case 'held':
       return `Held at ${name}`;
@@ -61,5 +62,5 @@ export function download(name: string, content: string, type = 'application/json
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** Git calls the default branch HEAD. People do not. */
-export const refName = (ref: string): string => (ref === 'HEAD' ? 'default branch' : ref);
+/** Git calls the default branch HEAD. People do not. A full commit is already shown next to this. */
+export const refName = (ref: string): string => (ref === 'HEAD' ? 'default branch' : /^[0-9a-f]{40}$/.test(ref) ? 'fixed commit' : ref);

@@ -90,7 +90,7 @@ function SampleRun({ recording }: { recording: Recording }) {
 }
 
 function ServerRun({ id }: { id: string }) {
-  const { api } = useSession();
+  const { api, hosted, mayDecide } = useSession();
   const { data: run, error, reload } = useServerRun(id);
   const navigate = useNavigate();
   const [problem, setProblem] = useState<string | null>(null);
@@ -131,7 +131,7 @@ function ServerRun({ id }: { id: string }) {
       jump={0}
       note={error || problem ? <p className="stale">{problem ?? `This page may be out of date. ${error}`}</p> : null}
       controls={
-        moving ? (
+        !mayDecide ? null : moving ? (
           <button type="button" className="plain" onClick={() => void act(api!.stop(id))}>
             Stop this run
           </button>
@@ -141,12 +141,17 @@ function ServerRun({ id }: { id: string }) {
           </button>
         ) : null
       }
-      onException={async (draft) => {
-        await api!.addException(id, draft);
-        reload();
-      }}
+      onException={
+        mayDecide
+          ? async (draft) => {
+              await api!.addException(id, draft);
+              reload();
+            }
+          : null
+      }
       onStop={() => act(api!.stop(id))}
-      onSbom={() => act(api!.sbom(id).then((doc) => download(`${id}.spdx.json`, JSON.stringify(doc))))}
+      screenshot={hosted?.api.screenshot(id)}
+      onSbom={hosted ? null : () => act(api!.sbom(id).then((doc) => download(`${id}.spdx.json`, JSON.stringify(doc))))}
       openRecord={() => void navigate(`/runs/${id}/record`)}
     />
   );
@@ -157,7 +162,8 @@ interface RunViewProps {
   jump: number;
   note: React.ReactNode;
   controls: React.ReactNode;
-  onException: (draft: ExceptionDraft) => Promise<void>;
+  onException: ((draft: ExceptionDraft) => Promise<void>) | null;
+  screenshot?: string;
   onStop: (() => Promise<void>) | null;
   onSbom: (() => Promise<void>) | null;
   openRecord: () => void;
@@ -165,7 +171,7 @@ interface RunViewProps {
 
 const PADDING: [number, number] = [112, 152];
 
-function RunView({ run, jump, note, controls, onException, onStop, onSbom, openRecord }: RunViewProps) {
+function RunView({ run, jump, note, controls, onException, screenshot, onStop, onSbom, openRecord }: RunViewProps) {
   const { policy: today } = useSession();
   const policy = run.policy ?? today;
   const narrow = useNarrow();
@@ -204,6 +210,14 @@ function RunView({ run, jump, note, controls, onException, onStop, onSbom, openR
               </>
             ) : null}
             , started {when(run.createdAt)}
+            {run.runner ? (
+              <>
+                {', on '}
+                <a href={run.runner.url} target="_blank" rel="noreferrer">
+                  GitHub Actions
+                </a>
+              </>
+            ) : null}
           </p>
         </div>
         <div className="run-now">
@@ -277,7 +291,7 @@ function RunView({ run, jump, note, controls, onException, onStop, onSbom, openR
       <div className="evidence" id="evidence" role="tabpanel" aria-labelledby={`tab-${shown}`} tabIndex={-1}>
         {note}
         <h2>{GATE_NAME[shown]}</h2>
-        <Evidence key={shown} run={run} gate={shown} policy={policy} onException={onException} onStop={onStop} onSbom={onSbom} />
+        <Evidence key={shown} run={run} gate={shown} policy={policy} onException={onException} screenshot={screenshot} onStop={onStop} onSbom={onSbom} />
       </div>
     </div>
   );

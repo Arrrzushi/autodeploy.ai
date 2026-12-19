@@ -1374,6 +1374,70 @@ summary::-webkit-details-marker {
   margin-top: 8px;
 }
 
+/* Hosted site */
+.hosted-start {
+  display: grid;
+  gap: 32px;
+}
+.approved li {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 20px;
+}
+.approved li > div {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.approved li a {
+  overflow-wrap: anywhere;
+}
+.approved li .again {
+  font-size: 1rem;
+}
+.connect .home {
+  align-self: flex-start;
+}
+.owner {
+  margin-top: 14px;
+}
+.owner form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 8px 0 12px;
+}
+.owner .field {
+  width: 100%;
+}
+.proof-kept {
+  margin-bottom: 24px;
+}
+.proof-kept > p {
+  max-width: 68ch;
+  margin-bottom: 20px;
+}
+.proof-kept img {
+  display: block;
+  width: min(100%, 760px);
+  height: auto;
+  margin-bottom: 24px;
+  border: 1.5px solid var(--timber);
+  background: var(--enamel);
+}
+.proof-kept h3 {
+  margin-bottom: 8px;
+}
+.proof-kept pre {
+  max-height: 260px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* Release record */
 .record-page {
   max-width: 900px;

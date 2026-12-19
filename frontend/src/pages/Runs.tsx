@@ -16,8 +16,8 @@ const FILTERS: [Filter, string][] = [
 
 export default function Runs() {
   const { api } = useSession();
-  const { data, error, reload } = useRuns();
   const [query, setQuery] = useState('');
+  const { data, error, reload } = useRuns(query);
   const [filter, setFilter] = useState<Filter>('all');
   const deferred = useDeferredValue(query);
   const id = useId();
@@ -52,7 +52,7 @@ export default function Runs() {
         </Problem>
       ) : null}
       {!data && !error ? <Waiting what="runs" /> : null}
-      {data && data.length === 0 ? (
+      {data && data.length === 0 && query.trim() === '' ? (
         <div className="empty">
           <h2>No runs yet</h2>
           <p>Point Autodeploy at a repository and its first run shows up here.</p>
@@ -61,7 +61,7 @@ export default function Runs() {
           </Link>
         </div>
       ) : null}
-      {data && data.length > 0 ? (
+      {data && (data.length > 0 || query.trim() !== '') ? (
         <>
           <div className="filters">
             <div className="field grow">

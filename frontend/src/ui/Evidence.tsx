@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { checkExceptionDraft, checkVulnerabilities, countBySeverity, deniedComponents, type ExceptionDraft, type FindingDecision } from '../../../shared/policy.ts';
-import { SEVERITIES, type GateId, type Policy, type Run } from '../../../shared/types.ts';
+import { SEVERITIES, type GateId, type Policy, type PreviewProof, type Run } from '../../../shared/types.ts';
 import { ApiError } from '../data/api.ts';
 import { count, download, duration, onDay, size, whenUtc } from '../data/format.ts';
 import { Board } from './Board.tsx';
@@ -9,7 +9,10 @@ export interface EvidenceProps {
   run: Run;
   gate: GateId;
   policy: Policy;
-  onException: (draft: ExceptionDraft) => Promise<void>;
+  /** Null when the reader may not decide. */
+  onException: ((draft: ExceptionDraft) => Promise<void>) | null;
+  /** Address of the picture that was taken of the preview. */
+  screenshot?: string;
   onStop: (() => Promise<void>) | null;
   onSbom: (() => Promise<void>) | null;
 }
@@ -104,6 +107,7 @@ function Body(props: EvidenceProps) {
       if (run.sample) {
         return <p className="none">A sample run has no preview to open. On your own server this is where its address is, with the hour it will be taken down.</p>;
       }
+      if (preview.proof) return <Proof proof={preview.proof} screenshot={props.screenshot} />;
       return (
         <div className="preview">
           {preview.url ? (
@@ -121,6 +125,34 @@ function Body(props: EvidenceProps) {
         </div>
       );
   }
+}
+
+/** A preview that ran on a borrowed machine. There is nothing left to open, and this says so. */
+function Proof({ proof, screenshot }: { proof: PreviewProof; screenshot?: string }) {
+  return (
+    <div className="proof-kept">
+      <p>
+        There is no address to open. The preview ran on a GitHub machine that was erased when the job ended, and it was never reachable from outside. This is what it showed while it was
+        up.
+      </p>
+      <Facts
+        items={[
+          { label: `GET ${proof.path}`, value: `${proof.status} in ${duration(proof.ms)}` },
+          { label: 'Content type', value: proof.contentType ?? 'Not stated' },
+          { label: 'Reported', value: whenUtc(proof.takenAt) },
+        ]}
+      />
+      {proof.screenshot && screenshot ? <img src={screenshot} alt="The front page of the preview, as Chrome showed it on the GitHub machine" width={1200} height={750} loading="lazy" /> : null}
+      {proof.text ? (
+        <>
+          <h3>Start of the answer</h3>
+          <pre>
+            <code>{proof.text}</code>
+          </pre>
+        </>
+      ) : null}
+    </div>
+  );
 }
 
 function StopButton({ onStop }: { onStop: () => Promise<void> }) {
@@ -285,7 +317,7 @@ function Findings({ run, policy, onException }: EvidenceProps) {
   const [editing, setEditing] = useState<string | null>(null);
   const counts = countBySeverity(evidence.findings);
   const blocking = verdict.decisions.filter((d) => d.decision === 'hold' || d.decision === 'needs-exception').length;
-  const canDecide = run.gates.vulnerabilities.status === 'held';
+  const canDecide = onException !== null && held && run.gates.vulnerabilities.status === 'held';
 
   return (
     <>
@@ -351,7 +383,7 @@ function Findings({ run, policy, onException }: EvidenceProps) {
                   </button>
                 ) : null}
               </div>
-              {editing === key && d.decision === 'needs-exception' ? (
+              {editing === key && onException && d.decision === 'needs-exception' ? (
                 <ExceptionForm d={d} policy={policy} onCancel={() => setEditing(null)} onSubmit={onException} />
               ) : null}
             </li>

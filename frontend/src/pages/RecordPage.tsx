@@ -117,6 +117,14 @@ export default function RecordPage() {
           <Row label="Image digest" mono>
             {record.image.digest}
           </Row>
+          {record.reportedBy ? (
+            <Row label="Gates run by">
+              <a href={record.reportedBy.url} target="_blank" rel="noreferrer">
+                {record.reportedBy.url}
+              </a>
+              <code>workflow at {record.reportedBy.workflowCommit}</code>
+            </Row>
+          ) : null}
           <Row label="Inventory">
             {count(record.inventory.components, 'component')}, {record.inventory.tool}
             <code>{record.inventory.hash}</code>
@@ -197,7 +205,9 @@ export default function RecordPage() {
           <p>
             {record.sample
               ? 'Signed in this browser with a key that is thrown away when the tab closes. A server signs with a key it keeps.'
-              : 'Signed by the server that ran the gates. Check it against the public key below. Names are written as they were typed.'}
+              : record.reportedBy
+                ? 'Signed by this site, which did not run the gates itself. A GitHub Actions job built, started and scanned the image and reported what it found. This site checked which job sent the report, applied the policy to it and signed the result. Someone who takes over that job can report false evidence, and the signature would not show it. Nothing was deployed.'
+                : 'Signed by the server that ran the gates. Check it against the public key below. Names are written as they were typed.'}
           </p>
           <dl>
             <Row label="Method">Ed25519 in a DSSE envelope</Row>
