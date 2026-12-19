@@ -31,6 +31,8 @@ export class ToolMissingError extends Error {
 
 const TOOLS = ['git', 'docker', 'syft', 'trivy'] as const;
 export type Tool = (typeof TOOLS)[number];
+/** Chrome is only used to take a picture of a preview, so nothing reports it as missing. */
+type Program = Tool | 'google-chrome';
 
 const KEEP = 4 * 1024 * 1024;
 
@@ -45,7 +47,7 @@ export function toolEnv(extra: Record<string, string> = {}): Record<string, stri
   return { ...env, GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1', ...extra };
 }
 
-export function run(tool: Tool, args: readonly string[], options: RunOptions = {}): Promise<RunResult> {
+export function run(tool: Program, args: readonly string[], options: RunOptions = {}): Promise<RunResult> {
   if (args.some((a) => a.includes('\0'))) throw new Error('An argument contains a null byte.');
   return new Promise((resolve, reject) => {
     const child = spawn(tool, args, {
@@ -92,7 +94,7 @@ export function run(tool: Tool, args: readonly string[], options: RunOptions = {
 }
 
 /** Like run, but a non-zero exit is an error that carries the last line the tool wrote. */
-export async function mustRun(tool: Tool, args: readonly string[], options: RunOptions = {}): Promise<RunResult> {
+export async function mustRun(tool: Program, args: readonly string[], options: RunOptions = {}): Promise<RunResult> {
   const result = await run(tool, args, options);
   if (result.code !== 0) {
     const last = result.stderr.trim().split('\n').pop() || result.stdout.trim().split('\n').pop();

@@ -1,0 +1,74 @@
+name: Hosted run
+run-name: Hosted run ${{ inputs.run_id }}
+
+# Started by the API of the hosted site, never by a visitor directly. It builds
+# and starts code from other people, so this job is given as little as possible:
+# no repository secrets, no packages from npm, nothing stored by checkout, and a
+# token for GitHub that can do nothing. "id-token" lets the job prove to the API
+# which job it is. It is used once, before any other code runs.
+#
+# Never add a secret to this file, and never trust this workflow from a cloud
+# account or a package registry.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Id of the run, from the API
+        required: true
+        type: string
+      api_url:
+        description: Address of the API
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: hosted-run-${{ inputs.run_id }}
+
+jobs:
+  gates:
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      id-token: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Plain git, so that no token is written to disk. The repository is public.
+      - name: Fetch this repository
+        run: |
+          git init --quiet .
+          git fetch --quiet --depth 1 "https://github.com/${GITHUB_REPOSITORY}.git" "${GITHUB_SHA}"
+          git checkout --quiet --detach FETCH_HEAD
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      # Fixed versions with fixed checksums. The run on every push tries the newest ones.
+      - name: Install Syft and Trivy
+        env:
+          SYFT_VERSION: 1.58.0
+          SYFT_SHA256: 8bf6b1b9f1cd0b9eaca595f8f4b45f5d2815850a5b0f78d31fac0023772d24e8
+          TRIVY_VERSION: 0.77.0
+          TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+        run: |
+          cd "$(mktemp -d)"
+          curl -sSfL -o syft.tar.gz "https://github.com/anchore/syft/releases/download/v${SYFT_VERSION}/syft_${SYFT_VERSION}_linux_amd64.tar.gz"
+          curl -sSfL -o trivy.tar.gz "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          printf '%s  %s\n' "$SYFT_SHA256" syft.tar.gz "$TRIVY_SHA256" trivy.tar.gz | sha256sum --check
+          tar -xzf syft.tar.gz syft
+          tar -xzf trivy.tar.gz trivy
+          sudo install syft trivy /usr/local/bin/
+
+      # The inputs arrive as environment variables and the program checks both.
+      # It asks the API what to build, so no repository address passes through here.
+      - name: Run the gates
+        env:
+          AUTODEPLOY_RUN_ID: ${{ inputs.run_id }}
+          AUTODEPLOY_API_URL: ${{ inputs.api_url }}
+        run: node backend/src/hosted/runner.ts

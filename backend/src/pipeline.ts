@@ -12,30 +12,24 @@ import {
   type Verdict,
 } from '../../shared/policy.ts';
 import { buildRecord } from '../../shared/record.ts';
-import { GATES, type GateId, type GateState, type Run } from '../../shared/types.ts';
+import { GATES, type GateId, type GateState, type PreviewProof, type Run } from '../../shared/types.ts';
 import type { RunRequest } from '../../shared/validate.ts';
 import type { Config } from './config.ts';
 import { buildImage, buildProgress, containerLogs, imageRef, smokeTest, startStack, stopStack, untilItAnswers } from './docker.ts';
+import { RequestError } from './errors.ts';
 import { makePlan } from './plan.ts';
 import { checkout } from './repo.ts';
 import { exploitedList, scanImage, takeInventory, type ExploitedList } from './scan.ts';
 import type { Signer } from './signing.ts';
 import { newRunId, type Store } from './store.ts';
 
-export class RequestError extends Error {
-  readonly status: number;
-  readonly fields: Record<string, string> | undefined;
-  constructor(status: number, message: string, fields?: Record<string, string>) {
-    super(message);
-    this.status = status;
-    this.fields = fields;
-  }
-}
-
 export interface PipelineDeps {
-  store: Store;
-  signer: Signer;
+  store: Pick<Store, 'saveRun' | 'getRun' | 'listRuns' | 'getPolicy' | 'saveRecord'>;
+  /** Null when another server signs. The run then ends after its last gate, without a record. */
+  signer: Signer | null;
   config: Pick<Config, 'dataDir' | 'previewHost' | 'model'>;
+  /** Looks at the preview and takes it down, for a machine that will not be there later. */
+  prove?: (address: string) => Promise<PreviewProof>;
   /** Replaced in tests so they need no network. */
   fetchRepo?: typeof checkout;
   fetchExploited?: () => Promise<ExploitedList | null>;
@@ -57,7 +51,26 @@ class Held extends Error {
   }
 }
 
-const gateState = (): GateState => ({ status: 'waiting', progress: 0, reasons: [] });
+export const gateState = (): GateState => ({ status: 'waiting', progress: 0, reasons: [] });
+
+export const newRun = (id: string, request: RunRequest): Run => ({
+  id,
+  sample: false,
+  repoUrl: request.repo.url,
+  repoName: `${request.repo.owner}/${request.repo.name}`,
+  ref: request.ref,
+  commit: null,
+  subject: null,
+  previewHours: request.previewHours,
+  database: request.database,
+  status: 'queued',
+  createdAt: new Date().toISOString(),
+  finishedAt: null,
+  gates: Object.fromEntries(GATES.map((g) => [g, gateState()])) as Run['gates'],
+  evidence: {},
+  exceptions: [],
+  logs: [],
+});
 
 /** Runs the gates in order, one deploy at a time. A gate opens only when its own check passes. */
 export class Pipeline {
@@ -83,25 +96,8 @@ export class Pipeline {
     return this.chain;
   }
 
-  async start(request: RunRequest): Promise<Run> {
-    const run: Run = {
-      id: newRunId(),
-      sample: false,
-      repoUrl: request.repo.url,
-      repoName: `${request.repo.owner}/${request.repo.name}`,
-      ref: request.ref,
-      commit: null,
-      subject: null,
-      previewHours: request.previewHours,
-      database: request.database,
-      status: 'queued',
-      createdAt: new Date().toISOString(),
-      finishedAt: null,
-      gates: Object.fromEntries(GATES.map((g) => [g, gateState()])) as Run['gates'],
-      evidence: {},
-      exceptions: [],
-      logs: [],
-    };
+  async start(request: RunRequest, id = newRunId()): Promise<Run> {
+    const run = newRun(id, request);
     const job = { run, abort: new AbortController() };
     await this.deps.store.saveRun(run);
     this.enqueue(job, () => this.runFromStart(job, request));
@@ -361,6 +357,13 @@ export class Pipeline {
           for (const line of await containerLogs(run.id, 'preview')) this.log(run, 'preview', line);
           throw new Error('The preview started but never answered.');
         }
+        if (this.deps.prove) {
+          const proof = await this.deps.prove(stack.address);
+          await stopStack(run.id, 'preview');
+          run.evidence.preview = { url: null, expiresAt: proof.takenAt, stoppedAt: proof.takenAt, proof };
+          this.log(run, 'preview', `Preview answered ${proof.status} on ${proof.path} in ${proof.ms} ms, and was taken down`);
+          return;
+        }
         const url = new URL(`http://${stack.address}`);
         url.hostname = this.deps.config.previewHost;
         run.evidence.preview = {
@@ -373,10 +376,12 @@ export class Pipeline {
         throw error;
       }
     });
+    const { signer } = this.deps;
+    if (!signer) return;
     const policy = await this.deps.store.getPolicy();
     try {
       const record = buildRecord(run, policy, new Date());
-      await this.deps.store.saveRecord(run.id, this.deps.signer.sign(record));
+      await this.deps.store.saveRecord(run.id, signer.sign(record));
       run.policy = policy;
       run.status = 'released';
       run.finishedAt = record.releasedAt;

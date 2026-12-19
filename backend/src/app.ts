@@ -7,7 +7,8 @@ import type { SignedRecord } from '../../shared/types.ts';
 import { checkPolicy, checkRunRequest } from '../../shared/validate.ts';
 import type { Config } from './config.ts';
 import { checkTools } from './exec.ts';
-import { RequestError, type Pipeline } from './pipeline.ts';
+import { RequestError } from './errors.ts';
+import type { Pipeline } from './pipeline.ts';
 import type { Signer } from './signing.ts';
 import { RUN_ID, type Store } from './store.ts';
 
@@ -131,19 +132,20 @@ export function createApp({ config, store, signer, pipeline }: AppDeps) {
 
   app.use((_req, _res, next) => next(new RequestError(404, 'There is nothing at this address.')));
 
-  app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    if (error instanceof RequestError) {
-      res.status(error.status).json({ error: error.message, fields: error.fields });
-      return;
-    }
-    const status = (error as { status?: number }).status;
-    if (status && status >= 400 && status < 500) {
-      res.status(status).json({ error: 'The request could not be read.' });
-      return;
-    }
-    console.error(error);
-    res.status(500).json({ error: 'The server could not finish that. Its log has the details.' });
-  });
-
+  app.use(answerError);
   return app;
+}
+
+export function answerError(error: unknown, _req: Request, res: Response, _next: NextFunction): void {
+  if (error instanceof RequestError) {
+    res.status(error.status).json({ error: error.message, fields: error.fields });
+    return;
+  }
+  const status = (error as { status?: number }).status;
+  if (status && status >= 400 && status < 500) {
+    res.status(status).json({ error: 'The request could not be read.' });
+    return;
+  }
+  console.error(error);
+  res.status(500).json({ error: 'The server could not finish that. Its log has the details.' });
 }
