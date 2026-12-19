@@ -11,8 +11,10 @@
     "api": "npm start --prefix backend",
     "web": "npm run dev --prefix frontend",
     "build": "npm run build --prefix frontend",
+    "build:vercel": "node backend/src/hosted/migrate.ts && VITE_API_URL=/ npm run build && npm run bundle --prefix backend",
     "check": "npm run typecheck --prefix backend && npm run lint --prefix frontend",
     "test": "npm test --prefix backend && npm test --prefix frontend",
-    "real-run": "node e2e/api.mts"
+    "real-run": "node e2e/api.mts",
+    "hosted-run": "node e2e/hosted.mts"
   }
 }

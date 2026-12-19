@@ -19,3 +19,5 @@ backend/src/generated/
 .vscode/
 docker-compose.override.yml
 shots/
+.vercel/
+.vercel
