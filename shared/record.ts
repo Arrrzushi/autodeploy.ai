@@ -46,6 +46,9 @@ export function inventoryText(components: readonly Component[]): string {
 export const inventoryHash = async (components: readonly Component[]): Promise<string> =>
   `sha256:${await sha256Hex(inventoryText(components))}`;
 
+export const REPORTED_STATEMENT =
+  'A GitHub Actions job ran the gates and reported this evidence. The signer checked which job sent it and applied the policy to it. The signer did not build, start or scan the image itself. Nothing was deployed.';
+
 /** DSSE pre-authentication encoding: the bytes that are actually signed. */
 export function signingBytes(payloadType: string, payload: Uint8Array): Uint8Array<ArrayBuffer> {
   const type = encoder.encode(payloadType);
@@ -135,5 +138,6 @@ export function buildRecord(run: Run, policy: Policy, now: Date): ReleaseRecord 
     })),
     exceptions: run.exceptions.filter((e) => used.has(e.id)),
     policy,
+    ...(run.runner ? { reportedBy: { ...run.runner, statement: REPORTED_STATEMENT } } : {}),
   };
 }

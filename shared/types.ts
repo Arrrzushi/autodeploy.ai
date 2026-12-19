@@ -102,10 +102,31 @@ export interface VulnerabilityEvidence {
   exploitedListDate: string | null;
 }
 
+/** What a preview showed while it was up. Kept when the preview itself cannot be. */
+export interface PreviewProof {
+  path: string;
+  status: number;
+  contentType: string | null;
+  ms: number;
+  /** The start of a text answer. */
+  text: string | null;
+  screenshot: boolean;
+  takenAt: string;
+}
+
 export interface PreviewEvidence {
   url: string | null;
   expiresAt: string;
   stoppedAt?: string;
+  proof?: PreviewProof;
+}
+
+/** The job that ran the gates, when that was not this server. Read from a token GitHub signed. */
+export interface RunnerSource {
+  kind: 'github-actions';
+  url: string;
+  workflow: string;
+  workflowCommit: string;
 }
 
 export interface Evidence {
@@ -155,6 +176,8 @@ export interface Run {
   exceptions: Exception[];
   /** The policy a released run was judged by. Later policies do not change what happened. */
   policy?: Policy;
+  /** Only on runs whose gates ran on another machine. */
+  runner?: RunnerSource;
   logs: LogLine[];
 }
 
@@ -177,6 +200,8 @@ export interface ReleaseRecord {
   findings: RecordFinding[];
   exceptions: Exception[];
   policy: Policy;
+  /** Set when the signer did not run the gates itself. Says what the signature does and does not cover. */
+  reportedBy?: RunnerSource & { statement: string };
 }
 
 /** DSSE envelope: the signature covers the payload type and the payload bytes. */
