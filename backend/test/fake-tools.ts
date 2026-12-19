@@ -45,6 +45,42 @@ if (tool === 'trivy') {
 
 const fixture = (name: string) => path.join(import.meta.dirname, '../../shared/test/fixtures', name);
 
+/** A small PNG, so a preview has a picture without a browser. */
+const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+const GIT = `#!${process.execPath}
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+if (args[0] === 'init') {
+  const dir = args.at(-1);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(dir + '/package.json', '{"dependencies":{"express":"4"}}');
+  fs.writeFileSync(dir + '/server.js', "app.get('/health')");
+}
+const fetched = process.env.DOCKER_FAKE_LOG + '.ref';
+if (args.includes('fetch')) fs.writeFileSync(fetched, args.at(-1));
+if (args.includes('log')) {
+  const ref = process.env.DOCKER_FAKE_COMMIT || fs.readFileSync(fetched, 'utf8');
+  console.log((/^[0-9a-f]{40}$/.test(ref) ? ref : 'c0'.repeat(20)) + '\\nTest commit');
+}
+if (args[0] === '--version') console.log('git version 2.50.0');
+`;
+
+const CHROME = `#!${process.execPath}
+const file = process.argv.find((a) => a.startsWith('--screenshot=')).slice(13);
+require('node:fs').writeFileSync(file, Buffer.from('${PIXEL}', 'base64'));
+`;
+
+/** Git and Chrome too, for tests that run the whole hosted job. */
+export function installFakeMachine() {
+  const tools = installFakeTools();
+  for (const [name, script] of [['git', GIT], ['google-chrome', CHROME]] as const) {
+    writeFileSync(path.join(tools.dir, 'bin', name), script);
+    chmodSync(path.join(tools.dir, 'bin', name), 0o755);
+  }
+  return tools;
+}
+
 export function installFakeTools() {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'autodeploy-test-'));
   const bin = path.join(dir, 'bin');

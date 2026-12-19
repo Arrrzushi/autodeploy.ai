@@ -12,6 +12,14 @@ permissions:
 jobs:
   checks:
     runs-on: ubuntu-latest
+    services:
+      postgres: &postgres
+        image: postgres:17-alpine
+        env: { POSTGRES_PASSWORD: only-for-this-check }
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 15
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:only-for-this-check@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -19,11 +27,15 @@ jobs:
       - run: npm run setup
       - run: npm test
       - run: npm run check
-      - run: npm run build
+      - run: npm run build:vercel
 
   real-run:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    services:
+      postgres: *postgres
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:only-for-this-check@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -43,6 +55,9 @@ jobs:
           curl -s http://127.0.0.1:8206/api/status
       - name: Deploy real repositories through the API
         run: npm run real-run
+      - name: Run the job of the hosted mode against its API
+        if: success() || failure()
+        run: npm run hosted-run
       - name: Deploy one through the page
         if: success() || failure()
         run: |
